@@ -43,6 +43,7 @@ import * as lt from './longterm.mjs';
 import * as due from './due.mjs';
 import * as inject from './inject.mjs';
 import * as rules from './rules.mjs';
+import * as projection from './projection.mjs';
 import * as v10 from './v10.mjs';
 import * as extractModel from './extract-model.mjs';
 import { memorySection } from './config.mjs';
@@ -439,31 +440,7 @@ export function createMemoryEngine({
   // ── 事实卡（投影） ──────────────────────────────────────────────────────
   function buildProjectedCard(now = Date.now()) {
     const c = config();
-    if (c.profile?.enabled === false) return null;
-    let facts = [];
-    try {
-      facts = openIndex(dataDir()).facts();
-    } catch {
-      facts = [];
-    }
-    if (!facts.length) return null;
-    // 记忆 3.0 P2：有主题表就按主题树投影（一个主题一行、槽位缩进），
-    // 没有主题表（老数据/迁移前）仍走扁平的 card.buildCard。
-    if (c.profile?.tree !== false) {
-      try {
-        const topics = topicsMod.readTopics(dataDir());
-        if (topics.length) {
-          // 卡面预算不超过注入预算（默认 1500），否则注入时还要二次裁剪、容易把子主题拦腰截断
-          const treeCfg = { ...c.profile, maxChars: Math.min(Number(c.profile?.maxChars) || 1500, 1500), timeEnabled: c.time?.enabled !== false };
-          const tree = cardTree.buildTreeCard(facts, treeCfg, topics);
-          if (tree.text) return { ...tree, facts: facts.length, mode: 'tree' };
-        }
-      } catch {
-        /* 主题表坏了不影响出卡：回退扁平投影 */
-      }
-    }
-    const built = card.buildCard(facts, c.profile);
-    return { ...built, facts: facts.length, mode: 'flat' };
+    return projection.buildProjectedCard(dataDir(), c.profile || {}, c.time || {}, now);
   }
 
   function shouldUseProjection(scoringMode) {
@@ -477,6 +454,63 @@ export function createMemoryEngine({
     try {
       return openIndex(dataDir()).facts().length > 0;
     } catch {
+      return false;
+    }
+  }
+
+  // S1（2.3.3）：作废/导入后立即重建投影卡，不再等下一次日终。
+  // 只重建卡文件；注入标记交给下一次 composePrompt 按 profileVersion 判断。
+  function refreshProjection(now = Date.now()) {
+    const c = config();
+    if (c.profile?.enabled === false) return { ok: false, reason: 'profile-disabled' };
+    if (!shouldUseProjection(c.scoring.mode)) return { ok: false, reason: 'not-projection' };
+    const built = buildProjectedCard(now);
+    const text = built?.text || '';
+    const prev = typeof s.readProfile === 'function' ? s.readProfile() : '';
+    let written;
+    if (!text) {
+      // 没有有效事实（如整批撤销）：清空卡面，避免旧卡继续注入失效证据。
+      const file = path2.join(dataDir(), 'profile.md');
+      try {
+        if (fs.existsSync(file)) fs.copyFileSync(file, `${file}.bak-empty-${Date.now()}`);
+        fs.mkdirSync(path2.dirname(file), { recursive: true });
+        fs.writeFileSync(file, '', 'utf8');
+      } catch {
+        /* 清卡失败不阻塞 */
+      }
+      written = { chars: 0 };
+    } else {
+      written = card.writeCard(dataDir(), text, c.profile);
+    }
+    const changed = prev.trim() !== text.trim();
+    if (changed) {
+      if (typeof s.markProfileChanged === 'function') s.markProfileChanged(text);
+      else s.writeProfile(text);
+      log(text ? `长期记忆：事实卡已即时重建（${written.chars} 字，${built.facts} 条事实）` : '长期记忆：事实卡已清空（无有效事实）');
+    }
+    return { ok: true, chars: written.chars, facts: built?.facts || 0, changed };
+  }
+
+  // 跨进程兜底：面板进程写了作废账本、scoring 写了 supersede 纠正之后，DSH 进程下一次注入前重建卡。
+  // 2.3.5：判据从「sidecar mtime 严格大于卡 mtime」改为「卡内容是否等于当前投影」——
+  // 同一毫秒内的写入、文件系统时间粒度、以及只追加 longterm 事件（不改 sidecar）都会漏刷；
+  // 内容比较对这两类来源都成立，也不依赖任何时钟。
+  function refreshProjectionIfStale() {
+    const c = config();
+    if (c.profile?.enabled === false) return false;
+    if (!shouldUseProjection(c.scoring.mode)) return false;
+    try {
+      const built = buildProjectedCard(Date.now());
+      const text = built?.text || '';
+      const prev = typeof s.readProfile === 'function' ? (s.readProfile() || '') : '';
+      // F01（2.3.5 回归修正）：还没有 profile.md 时，新事实仍走日终建卡，不在 compose 里提前建卡；
+      // 只有「卡文件已存在且投影已变」才即时重建（S1/F05/F07 的对象都是已存在的旧卡）。
+      if (!fs.existsSync(path2.join(dataDir(), 'profile.md'))) return false;
+      if (String(prev).trim() === String(text).trim()) return false;
+      refreshProjection();
+      return true;
+    } catch {
+      /* 没有作废账本/投影不可用时不阻塞注入 */
       return false;
     }
   }
@@ -624,6 +658,7 @@ export function createMemoryEngine({
     }
     // chat 只带交接摘要：事实卡/检索/待办都是主人长期事实，不能进别人的会话。
     const factsOn = caps.facts;
+    if (factsOn) refreshProjectionIfStale();
     const parts = [];
     // 3.0 窗口账本：把「这一轮她看到的记忆段」按来源记下来，正文内容寻址存块。
     // 只做账，不改变注入文本——blocks 与 text 必须能拼回原文（对账用）。
@@ -1298,6 +1333,8 @@ export function createMemoryEngine({
     capabilities: policy.capabilities,
     defaultStateFor: policy.defaultStateFor,
     buildProjectedCard,
+    refreshProjection,
+    refreshProjectionIfStale,
     doctor: doctorReport,
     dueReminders,
     ackReminder,

@@ -23,7 +23,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 /**
  * 默认记忆目录：优先 DSMP settings（memory.dir），其次环境变量，最后是本机惯用路径。
  * 不能用「相对脚本位置推」——脚本在插件里，插件目录与记忆目录没有固定相对关系
- * （曾经因 HERE/../../../03生产 算成 <DSH_WORKSPACE> 而误报「没有 window 目录」）。
+ * （曾经因按相对路径推导目录而误报「没有 window 目录」）。
  */
 function configuredMemoryDir() {
   try {

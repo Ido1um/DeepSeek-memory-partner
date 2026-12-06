@@ -461,10 +461,27 @@ export function finishTurn({
   elapsedMs = 0,
   incomplete = false,
   model = '',
-  mode = ''
+  mode = '',
+  turnId = ''
 } = {}) {
   if (!dir) return null;
   const draft = getDraft(sessionId) || { key, sessionId, at: Date.now(), userRaw: '', msgIds: [], windowText: '', blocks: [], spoken: [], mediaRefs: [], model, mode };
+  // F15（2.3.5）：同一 turnId 收尾是幂等的——重放只认第一次落盘，不再追加第二条窗口行。
+  // turnId 在 beginTurn 时进草稿；直接调 finishTurn 的调用方也可以显式传。
+  const finishedTurnId = String(turnId || draft.turnId || '');
+  if (finishedTurnId) {
+    const priorRow = readTurns(dir, sessionId).find((r) => r && String(r.turnId || '') === finishedTurnId);
+    if (priorRow) {
+      dropTurn(sessionId);
+      return {
+        turn: Number(priorRow.turn) || 0,
+        chars: Number(priorRow.window?.chars) || 0,
+        feels: Array.isArray(priorRow.feels) ? priorRow.feels.length : 0,
+        blocks: Array.isArray(priorRow.window?.blocks) ? priorRow.window.blocks.length : 0,
+        skipped: 'duplicate-turn'
+      };
+    }
+  }
   // 3.1 P0b（D2）：这一轮如果没拿到原话，用入站缓存补上（宁可归到这一轮，也不丢消息）。
   if (!draft.userRaw && String(key || draft.key || '') && !String(reply || '').trim()) {
     const p = peekInbound(key || draft.key);
@@ -505,6 +522,8 @@ export function finishTurn({
   const row = {
     v: 1,
     turn,
+    // F15（2.3.5）：把轮幂等键落进账本，重放时按它去重（旧行没有该字段，不影响老数据）。
+    ...(finishedTurnId ? { turnId: finishedTurnId } : {}),
     at: nowIso(draft.at || Date.now()),
     sessionId: String(sessionId || ''),
     key: String(key || draft.key || ''),

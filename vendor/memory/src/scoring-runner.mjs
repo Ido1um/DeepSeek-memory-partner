@@ -43,7 +43,7 @@ export function normalizeScoring(raw) {
   // v8 版本链默认关闭：关闭时检索行为与今天完全一致（同主题多条都会返回）
   // 3.1.2 R1「规则收敛」默认关闭：打开后边规则只留即时硬事实与「记住…」，
   // 其余（爱好/器材/偏好/事件/里程碑）交给情境抽取补，避免 2.1 规则与 entry 双写。
-  return { ...normalizeConfig(c), mode, versioning: c.versioning === true, converge: c.converge === true };
+  return { ...normalizeConfig(c), mode, versioning: c.versioning !== false, converge: c.converge === true };
 }
 
 // R1 规则收敛：保留的即时硬事实（生日/名字/称呼/住处/工作/技能/宠物）。
@@ -91,6 +91,9 @@ const TASK_HORIZON_MS = 180 * 86400e3;
  */
 export function classify(text, cfg = SCORING_DEFAULTS, opts = {}) {
   const t = String(text ?? '').trim();
+  // S3（2.3.5）：相对日期与待办窗口一律以调用方传入的时点为准（recordInbound 传 ts），
+  // 固定时钟/回放/补算时不得回退到 Date.now()。
+  const now = Number.isFinite(Number(opts?.now)) && Number(opts.now) > 0 ? Number(opts.now) : Date.now();
   const signals = detectSignals(t);
   const candidates = [];
   if (!t) return { signals, candidates };
@@ -183,7 +186,7 @@ export function classify(text, cfg = SCORING_DEFAULTS, opts = {}) {
 
   if (!candidates.length && signals.explicitRemember) {
     const about = 'user';
-    const due = parseDue(t); // 「下下个星期一要交…」→ 2026-11-09；解不出就保持普通备注
+    const due = parseDue(t, now); // 「下下个星期一要交…」→ 2026-11-09；解不出就保持普通备注
     const core = normalizeNote(t);
     const basis = `${core.length >= 4 ? core : t}${due && due.due ? `|${due.due}` : ''}`;
     const sig = sigOf(about, 'note', shortHash(basis));
@@ -205,8 +208,8 @@ export function classify(text, cfg = SCORING_DEFAULTS, opts = {}) {
       confidence: confidenceOf('note'),
       // R1：显式「记住…」不受收敛影响——这是主人当面的叮嘱，属于即时硬事实。
       explicitRemember: true,
-      ...(due && due.dueAt > Date.now() - 12 * 3600e3
-        && due.dueAt <= Date.now() + TASK_HORIZON_MS
+      ...(due && due.dueAt > now - 12 * 3600e3
+        && due.dueAt <= now + TASK_HORIZON_MS
         && TASK_ACTION.test(t)
         ? { task: true, due: due.due, dueAt: due.dueAt, duePhrase: due.phrase }
         : {})
@@ -219,10 +222,10 @@ export function classify(text, cfg = SCORING_DEFAULTS, opts = {}) {
   // 过去的日期不该生成待办，它只是一句回忆，正确去处是备注或事件。
   const TASK_QUESTION = /(是不是|要不要|会不会|有没有|能不能|该不该)/;
   if (!candidates.length) {
-    const due = parseDue(t);
+    const due = parseDue(t, now);
     const pastGrace = 12 * 3600e3;
-    const isPast = due && due.dueAt ? due.dueAt < Date.now() - pastGrace : false;
-    if (due && due.dueAt && !isPast && due.dueAt <= Date.now() + TASK_HORIZON_MS && TASK_ACTION.test(t) && !isMeta(t) && !isQuestion(t) && !TASK_QUESTION.test(t)) {
+    const isPast = due && due.dueAt ? due.dueAt < now - pastGrace : false;
+    if (due && due.dueAt && !isPast && due.dueAt <= now + TASK_HORIZON_MS && TASK_ACTION.test(t) && !isMeta(t) && !isQuestion(t) && !TASK_QUESTION.test(t)) {
       const about = 'user';
       const core = t.replace(/^(记住|别忘了|提醒我)/, '').trim().slice(0, 60);
       const sig = sigOf(about, 'task', shortHash(normalizeNote(core) + `|${due.due}`));
@@ -273,7 +276,8 @@ export function recordInbound({ key = '', text = '', ts = Date.now(), scoring, d
   const v10cfg = v10raw && typeof v10raw === 'object' ? normalizeV10(v10raw) : loadV10(dir);
 
   // 3.1.2 R3：不再派生 D/E/C 属性与 fragments（v10 只保留激活值排序/注入门槛/总开关）。
-  const { signals, candidates: rawCandidates } = classify(text, cfg, { attrs: false, fragmentsMax: 0 });
+  // S3（2.3.5）：classify 的相对日期/待办窗口以这条消息的 ts 为准，不用进程当前时间。
+  const { signals, candidates: rawCandidates } = classify(text, cfg, { attrs: false, fragmentsMax: 0, now: ts });
   // 3.1.2 R1：规则收敛。只留即时硬事实与「记住…」/待办，其余交给情境抽取，
   // 避免 2.1 的规则抽取和 entry 抽取各写一份。converge=false 时行为与之前逐字节一致。
   const converged = [];
@@ -364,7 +368,14 @@ export function recordInbound({ key = '', text = '', ts = Date.now(), scoring, d
       }
     }
     if (prior) {
-      if ((itemId && prior.mentionSources?.includes(String(itemId))) || ts < (prior.lastMentionAt || 0)) continue;
+      // F10（2.3.5）：同一条消息（同 itemId）重放必须完全幂等——既不记 mention，也不加 hits。
+      // 首次创建事实的事件里 itemId 只落在 source.id 上（没播种 mentionSources），
+      // 所以两处都算：来源 id 命中即视为已提及过这条消息。
+      const priorSourceIds = new Set(
+        (Array.isArray(prior.mentionSources) ? prior.mentionSources : []).map(String)
+      );
+      if (prior.source && prior.source.id != null && prior.source.id !== '') priorSourceIds.add(String(prior.source.id));
+      if ((itemId && priorSourceIds.has(String(itemId))) || ts < (prior.lastMentionAt || 0)) continue;
       const gain = mentionGain(prior, ts, cfg);
       const next = applyMention(prior, ts, { cfg });
       const row = {

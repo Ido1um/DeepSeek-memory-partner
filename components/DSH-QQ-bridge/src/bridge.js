@@ -21,6 +21,8 @@ import { SnowLumaWebSocketClient, text } from '@snowluma/sdk';
 import { NodeApiClient, unwrap, createTurnCollector, discoverDshLaunchToken, inboxItemsOfProjections } from './dsh-client.js';
 import { newQqContext, qqContextMode, confirmQqContext } from './qq-context.mjs';
 import { findSessionLog, readSessionLog } from '../../../lib/session-log.js';
+import { tracePrompt } from '../../../lib/eval-trace.js';
+import { panelSnapshotOf as buildPanelSnapshot, panelWakePrompt as buildPanelWakePrompt } from '../../../lib/panel-wake.js';
 import { isQqContextPreset } from '../../../lib/dsmp-qq-context-policy.mjs';
 import { ensureDshBaseUrl } from './dsh-port.mjs';
 import { mdToPlain, splitForQQ, truncateText, truncateTextTail } from './md-to-plain.js';
@@ -3289,7 +3291,19 @@ let dshPresetAt = 0;          // 上次成功拉取 preset 清单的时间（周
   }
 
   function composePromptWithMemory(key, sessionId, promptText, delivery, wakeSnapshot) {
-    if (delivery.mode === 'opening') return memoryEngine.composePrompt(key, sessionId, promptText);
+    if (delivery.mode === 'opening') {
+      const composed = memoryEngine.composePrompt(key, sessionId, promptText);
+      tracePrompt('qq-bridge', {
+        sid: sessionId,
+        key,
+        mode: 'opening',
+        text: composed && composed.text,
+        blocks: composed && composed.blocks,
+        injected: true,
+        extra: { stage: 'compose' }
+      });
+      return composed;
+    }
     const { mode, context } = delivery;
     const incoming = wakeSnapshot?.messages?.findLast(message => message.isOwner && !message.isSelf);
     const recent = mode === 'refresh' && wakeSnapshot?.recent?.findLast(message => message.isOwner && !message.isSelf);
@@ -3306,6 +3320,15 @@ let dshPresetAt = 0;          // 上次成功拉取 preset 清单的时间（周
         log(`QQ 注入：近期原话读取失败：${error?.message ?? error}`);
       }
     }
+    tracePrompt('qq-bridge', {
+      sid: sessionId,
+      key,
+      mode: String(mode || ''),
+      text: composed && composed.text,
+      blocks: composed && composed.blocks,
+      injected: true,
+      extra: { stage: 'compose', profileVersion: composed && composed.profileVersion }
+    });
     return composed;
   }
 
@@ -3840,6 +3863,7 @@ let dshPresetAt = 0;          // 上次成功拉取 preset 清单的时间（周
       windowText = String(composed?.text ?? promptText ?? '');
     }
     if (!windowLedgerOn(key)) return windowText;
+    if (sessionId) windowTurnStartedAt.set(String(sessionId), Date.now());
     if (dsmpWriterOn()) {
       const sel = sessionModels.get(String(sessionId || ''));
       enqueueDsmpMemory(sessionId, 'begin-turn', {
@@ -3903,6 +3927,9 @@ let dshPresetAt = 0;          // 上次成功拉取 preset 清单的时间（周
 
   function finishWindowTurn(key, sessionId, ended) {
     if (!sessionId) return;
+    const startedAt = windowTurnStartedAt.get(String(sessionId));
+    windowTurnStartedAt.delete(String(sessionId));
+    setActiveChannel(key, '');
     if (!windowLedgerOn(key)) {
       if (memoryWindow.getDraft(sessionId)?.key === key) memoryWindow.dropTurn(sessionId);
       return;
@@ -3913,7 +3940,8 @@ let dshPresetAt = 0;          // 上次成功拉取 preset 清单的时间（周
       reply: String(ended?.text || ''),
       reason: String(ended?.reason?.kind || ended?.reason || ''),
       incomplete: !String(ended?.text || '').trim(),
-      elapsedMs: 0
+      // 2.3.4：真实轮次耗时（之前写死 0），面板每轮末尾「用时」用得到。
+      elapsedMs: startedAt ? Math.max(0, Date.now() - startedAt) : 0
     };
     // 本地收尾（DSMP 转发失败时的兜底，或 owner=bridge 的常规路径）。
     const finishLocally = () => {
@@ -6395,6 +6423,10 @@ let dshPresetAt = 0;          // 上次成功拉取 preset 清单的时间（周
         if (req.method === 'POST' && url.pathname === '/api/socialV2/send-burst') {
           const body = await readBody();
           const key = String(body.key ?? '').trim();
+          if (isPanelTurn(key)) {
+            sendJson({ ok: false, code: 'PANEL_TURN_QQ_TOOL', error: '本轮是面板直发：把回答直接输出成文字即可（面板会自动显示），不要调用 QQ 发送工具' }, 409);
+            return;
+          }
           let rawMessages = body.messages;
           if (typeof rawMessages === 'string') {
             const trimmed = rawMessages.trim();
@@ -6507,8 +6539,8 @@ let dshPresetAt = 0;          // 上次成功拉取 preset 清单的时间（周
           return;
         }
         // 桌面面板直发（DSMP）：消息进同一条 DSH 会话，但不发到 QQ。
-        // 面板侧把「主人从面板说的话」交给 bridge，由 bridge 走它自己的会话与记账，
-        // 这样同一个 session 只有一个驱动者，不会出现两个 agent 抢同一会话。
+        // 2.3.4：面板与 QQ 同构——默认 8 秒合并成一轮，交给 bridge 渲染与 QQ 同款
+        // 的唤醒信封；带 ?flush=1 时立即投递（面板客户端翻页/失焦时用）。
         if (req.method === 'POST' && url.pathname === '/api/socialV2/panel-message') {
           const body = await readBody();
           const key = String(body.key ?? '').trim();
@@ -6525,27 +6557,62 @@ let dshPresetAt = 0;          // 上次成功拉取 preset 清单的时间（周
             sendJson({ ok: false, error: 'text 过长（上限 20000 字）' }, 400);
             return;
           }
+          // 2.3.4-rc.2：面板图片（插件媒体库 sha1）随同一条消息入队，flush 时
+          // 由 bridge 转成 DSH 会话附件；不再走直连，保证 8 秒窗口里图文一起合并。
+          const images = Array.isArray(body.images)
+            ? body.images.map(String).filter((sha1) => /^[a-f0-9]{40}$/i.test(sha1)).slice(0, 4)
+            : [];
+          // 面板只替主人私聊兜底；群聊适配不在 2.3.4 范围。
+          if (!/^private:\d+$/.test(key) || String(cfg.ownerQQ ?? '') !== key.slice('private:'.length)) {
+            sendJson({ ok: false, error: '面板直发只支持主人私聊' }, 403);
+            return;
+          }
+          if (cfg.settings?.panel?.liveSend === false) {
+            sendJson({ ok: false, error: '面板直发已关闭（settings.panel.liveSend=false）' }, 409);
+            return;
+          }
           if (socialV2.paused || cfg.socialV2?.enabled === false) {
             sendJson({ ok: false, error: '社交模式已暂停，面板消息未投递' }, 409);
             return;
           }
-          const prompt = [
-            '【来自桌面面板 · 不发 QQ】',
-            '主人此刻在 DSH 桌面面板里直接和你说话，这条不会进 QQ。请直接用文字回答；不要调用 qq_send_message / qq_send_image / qq_send_voice / qq_send_sticker / qq_send_poke 等任何往 QQ 发送的工具。需要查记忆可以照常用 qq_memory_* 检索工具。',
-            '【面板消息】',
-            text
-          ].join('\n');
-          try {
-            const delivered = await deliverPrompt(key, prompt, { silent: true, panel: true });
-            sendJson({ ok: true, key, delivered: delivered ?? null }, 200);
-          } catch (error) {
-            sendJson({ ok: false, error: String(error?.message ?? error) }, 500);
+          // 2.3.4-rc.2：图片已支持随消息入队；旧的 media 数组字段仍不接受。
+          if (Array.isArray(body.media) && body.media.length) {
+            sendJson({ ok: false, code: 'MEDIA_DIRECT_ONLY', error: '请用 images（媒体库 sha1）字段' }, 400);
+            return;
           }
+          const item = { text, imageCount: images.length, images, media: [], clientMsgId: String(body.clientMsgId ?? '').trim() };
+          const flush = String(url.searchParams.get('flush') ?? '') === '1';
+          if (flush) {
+            const queued = queuePanelMessage(key, item);
+            const delivered = await flushPanelBatch(key);
+            sendJson({ ok: true, key, delivered: delivered ?? null, coalesced: queued?.size ?? 1 }, 200);
+            return;
+          }
+          const queued = queuePanelMessage(key, item);
+          sendJson({ ok: true, key, queued: true, batchMs: queued?.batchMs ?? PANEL_BATCH_MS, size: queued?.size ?? 1 }, 200);
+          return;
+        }
+        if (req.method === 'GET' && url.pathname === '/api/socialV2/panel-outbox') {
+          const key = String(url.searchParams.get('key') ?? '').trim();
+          sendJson({ ok: true, items: panelOutboxItemsForClient(key) });
+          return;
+        }
+        if (req.method === 'POST' && url.pathname === '/api/socialV2/panel-outbox-ack') {
+          const body = await readBody();
+          const ids = Array.isArray(body.ids) ? body.ids.map(String) : [];
+          for (const id of ids) panelOutboxAcked.add(id);
+          if (panelOutboxAcked.size > 2000) panelOutboxAcked.clear();
+          sendJson({ ok: true, acked: ids.length });
           return;
         }
         if (req.method === 'POST' && url.pathname === '/api/socialV2/send-message') {
           const body = await readBody();
           const key = String(body.key ?? '').trim();
+          const panelTurn = isPanelTurn(key);
+          if (panelTurn) {
+            sendJson({ ok: false, code: 'PANEL_TURN_QQ_TOOL', error: '本轮是面板直发：把回答直接输出成文字即可（面板会自动显示），不要调用 QQ 发送工具；要发图/语音请用 qq_send_image / qq_send_voice / qq_tts（会自动投到面板）' }, 409);
+            return;
+          }
           let rawMessages = body.messages;
           if (typeof rawMessages === 'string') {
             const trimmed = rawMessages.trim();
@@ -6710,6 +6777,21 @@ let dshPresetAt = 0;          // 上次成功拉取 preset 清单的时间（周
             sendJson({ ok: false, error: error?.message ?? String(error) }, 400);
             return;
           }
+          // 2.3.4：面板轮里 qq_send_image 改投面板 outbox（不走 OneBot、不占 QQ 发送额度）。
+          if (isPanelTurn(key)) {
+            try {
+              const entry = pushPanelOutboxMedia(key, 'image', image.buf, {
+                width: image.width,
+                height: image.height,
+                mime: image.mime || 'image/png'
+              });
+              log(`[2.3.4] 面板轮发图改投面板 ${key}: ${image.width}x${image.height} ${image.buf.length}B`);
+              sendJson({ ok: true, key, panel: true, kind: 'image', outbox: entry.id, width: image.width, height: image.height, bytes: image.buf.length });
+            } catch (error) {
+              sendError(sendJson, error);
+            }
+            return;
+          }
           const st = getSocialV2State(key);
           const now = Date.now();
           let reservation;
@@ -6760,10 +6842,15 @@ let dshPresetAt = 0;          // 上次成功拉取 preset 清单的时间（周
           if (text.length > maxChars) { sendJson({ ok: false, error: `text 太长（最多 ${maxChars} 字）` }, 400); return; }
           let reservation;
           try {
-            reservation = reserveSend(key, 'voice');
+            const panelTurn = isPanelTurn(key);
+            if (!panelTurn) reservation = reserveSend(key, 'voice');
             const generated = await synthesizeSpeech({ text, speedFactor: body.speedFactor });
             const probe = await inspectAudio(generated.path, { maxBytes: voice.maxBytes, maxSeconds: voice.maxSeconds });
             if (!probe.ok) throw new Error(probe.error);
+            if (panelTurn) {
+              sendJson({ ok: false, code: 'PANEL_VOICE_LATER', error: '面板直发首版暂不支持语音外发（下一版支持）；请用文字或图片回复' }, 409);
+              return;
+            }
             const sent = await sendVoiceForV2(key, generated.relativePath, {
               label: body.label ? String(body.label).slice(0, 100) : 'TTS 语音',
               verify: body.verify !== false,
@@ -6804,6 +6891,10 @@ let dshPresetAt = 0;          // 上次成功拉取 preset 清单的时间（周
           const key = String(body.key ?? '').trim();
           const targetUserId = String(body.targetUserId ?? body.userId ?? '').trim();
           if (!key) { sendJson({ ok: false, error: 'key 不能为空' }, 400); return; }
+          if (isPanelTurn(key)) {
+            sendJson({ ok: false, code: 'PANEL_TURN_QQ_TOOL', error: '本轮是面板直发：不需要拍一拍，直接输出文字即可' }, 409);
+            return;
+          }
           if (currentMode !== 'reserved2') { sendJson({ ok: false, error: '该接口仅 reserved2 模式可用' }, 403); return; }
           if (!req.headers['x-agent-token']) { sendJson({ ok: false, error: 'reserved2 模式发送拍一拍必须携带 agent token' }, 403); return; }
           if (!agentTokenOk(key, req.headers['x-agent-token'])) { sendJson({ ok: false, error: 'agent token 无效' }, 403); return; }
@@ -7135,6 +7226,11 @@ let dshPresetAt = 0;          // 上次成功拉取 preset 清单的时间（周
             sendJson({ ok: false, error: error?.message ?? String(error) }, 400);
             return;
           }
+          // 2.3.4：面板轮里语音外发首版不支持，明确拒绝（避免模型以为发了）。
+          if (isPanelTurn(key)) {
+            sendJson({ ok: false, code: 'PANEL_VOICE_LATER', error: '面板直发首版暂不支持语音外发（下一版支持）；请用文字或图片回复' }, 409);
+            return;
+          }
           try {
             if (body.dryRun === true) {
               const probe = await inspectAudio(resolved.path, { maxBytes: voice.maxBytes, maxSeconds: voice.maxSeconds });
@@ -7185,6 +7281,10 @@ let dshPresetAt = 0;          // 上次成功拉取 preset 清单的时间（周
           const replyToMessageId = body.replyToMessageId;
           const atUserId = body.atUserId ?? null;
           if (!key || !stickerId) { sendJson({ ok: false, error: 'key 和 stickerId 不能为空' }, 400); return; }
+          if (isPanelTurn(key)) {
+            sendJson({ ok: false, code: 'PANEL_TURN_QQ_TOOL', error: '本轮是面板直发：不要发 QQ 表情；要发图请用 qq_send_image（会自动投到面板）' }, 409);
+            return;
+          }
           // 仿真常识：表情消息只能是一张表情，不能在同一气泡里附带文字说明。
           if (caption) {
             sendJson({ ok: false, error: '表情消息不能附带文字；请先用 qq_send_message / qq_reply 把想说的话作为单独气泡发送，再单独 qq_send_sticker 发表情' }, 400);
@@ -11163,6 +11263,8 @@ function getSocialV2State(key) {
     }
     // 新会话如果既没有轮转生成的摘要、也没有任何 handover（例如映射文件丢了），补一份再投递。
     await ensureFallbackHandover(key, sessionId);
+    // 2.3.4：记下这一轮是谁驱的——panel 轮的图片/语音/tts 改投面板 outbox。
+    setActiveChannel(key, opts.panel ? 'panel' : 'qq');
     const delivery = await prepareQqContext(key, sessionId);
     let wakeState;
     let wakeToken;
@@ -12402,6 +12504,196 @@ function getSocialV2State(key) {
       return `${base}【唤醒】${key}\n原因：有人拍了拍你（拍一拍只在你本人被拍时才唤醒）。\n先看未读/最近消息里的 [拍一拍] 事件，确认是谁拍的你；可以自然回应一句，也可以用 qq_send_poke 回一个拍一拍。也可以顺手接一下正在聊的话题，但别频繁主动戳人。不想接就安静收尾（qq_mark_read 或 qq_set_wake_config）。`;
     }
     return `${base}【唤醒】${key}\n原因：${reason}${triggeredLine}\n【行动前】先判断：群里在聊什么？热闹还是冷清？有没有人直接找你？对方说完了吗？你有没有真正想说的？\n如果群聊正热但没人叫你，可以插一句有趣的/相关的，插不上再看情况潜水；不要一上来就划走。\n【引用：只在必要时用】只有你这条消息指向的人或消息并非最新一条别人的消息，或者你连续的几句话中不同消息指代的是不同的消息或人时，才用 qq_reply 或 qq_send_message 的 replyToMessageId 指向具体那条；其他情况不要引用，别让对方猜。\n你可以调用工具查看未读消息、人设、状态，自行决定是否发言；决定潜水前必须按上面的【沉睡前强制等待】先等够观察窗口。`;
+  }
+
+  // ── 2.3.4 面板轮：与 QQ 同构的唤醒信封 ─────────────────────────────────
+  // 面板与 QQ 共用 key/token（无法从令牌区分渠道），所以按 key 记「当前活动
+  // 轮渠道」：panel 轮里发送图片/语音/tts 会改投面板 outbox，不发 QQ；
+  // QQ 轮完全不受影响。同一 key 串行投递，一次只跑一轮，标记可靠。
+  const PANEL_BATCH_MS = Math.max(1000, Number(cfg.socialV2?.panel?.batchWindowMs) || 8000);
+  const PANEL_BATCH_MAX = 20;
+  const panelBatches = new Map(); // key -> { items, timer }
+  const panelSeen = new Map();    // key -> Map(clientMsgId -> ts)
+  const activeChannel = new Map(); // key -> 'panel' | 'qq'
+  const windowTurnStartedAt = new Map(); // sessionId -> ts
+
+  function setActiveChannel(key, channel) {
+    const k = String(key || '');
+    if (!k) return;
+    if (channel) activeChannel.set(k, channel);
+    else activeChannel.delete(k);
+  }
+
+  function isPanelTurn(key) {
+    return activeChannel.get(String(key || '')) === 'panel';
+  }
+
+  function panelSnapshotOf(items, nowMs) {
+    return buildPanelSnapshot(items, nowMs);
+  }
+
+  // 面板版的「QQ 唤醒 prompt」：段落顺序对齐 buildWakePromptV2，但状态/唤醒/
+  // 回应方式都是面板语义；规则/事实卡/【当前时间】由既有 compose 与
+  // withSlangContext 统一注入，这里不重复。
+  function buildPanelWakeEnvelope(key, items, now = new Date()) {
+    const st = getSocialV2State(key);
+    const roleState = readRoleState();
+    return buildPanelWakePrompt({
+      key,
+      items,
+      token: st.agentToken,
+      roleLine: roleState.role ? `【当前角色】${roleState.role}` : '',
+      displayName: st.displayName || st.nickname || '',
+      lastAiReplyAt: st.lastAiReplyAt || 0,
+      now,
+      batchWindowMs: PANEL_BATCH_MS
+    });
+  }
+  function appendPanelOutbox(entry) {
+    try {
+      const dir = memoryDataDir();
+      if (!dir) return { ok: false, error: 'memoryDir 未配置' };
+      const file = path.join(dir, 'panel-outbox.jsonl');
+      fs.appendFileSync(file, `${JSON.stringify(entry)}\n`, 'utf8');
+      return { ok: true, file };
+    } catch (error) {
+      return { ok: false, error: String(error?.message ?? error) };
+    }
+  }
+
+  // 面板轮里模型主动发的图/语音：存进 <memoryDir>/panel-outbox-media/，
+  // 写一条 outbox 记录，由 DSMP 面板轮询取走后显示；不经过 OneBot。
+  function panelOutboxMediaDir() {
+    const dir = memoryDataDir();
+    if (!dir) throw new Error('memoryDir 未配置');
+    const sub = path.join(dir, 'panel-outbox-media');
+    fs.mkdirSync(sub, { recursive: true });
+    return sub;
+  }
+
+  const panelOutboxAcked = new Set();
+
+  // 面板轮里模型主动发的东西（目前只有图片）写进 panel-outbox.jsonl；
+  // DSMP 面板轮询 /api/socialV2/panel-outbox，取走后 ack，不重复显示。
+  function readPanelOutboxItems(limit = 20) {
+    try {
+      const dir = memoryDataDir();
+      if (!dir) return [];
+      const file = path.join(dir, 'panel-outbox.jsonl');
+      if (!fs.existsSync(file)) return [];
+      const lines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).slice(-500);
+      const out = [];
+      for (const line of lines) {
+        try {
+          const entry = JSON.parse(line);
+          if (!entry || entry.status !== 'pending' || panelOutboxAcked.has(entry.id)) continue;
+          out.push(entry);
+        } catch {}
+      }
+      return out.slice(-limit);
+    } catch {
+      return [];
+    }
+  }
+
+  function panelOutboxItemsForClient(key) {
+    return readPanelOutboxItems(20)
+      .filter((entry) => !key || entry.key === key)
+      .map((entry) => {
+        const base = { id: entry.id, kind: entry.kind, at: entry.at, text: entry.text || '', width: entry.width, height: entry.height, bytes: entry.bytes, mime: entry.mime };
+        try {
+          if (entry.file && fs.existsSync(entry.file)) {
+            const media = fs.readFileSync(entry.file);
+            const mime = entry.mime || (entry.kind === 'image' ? 'image/png' : 'audio/wav');
+            base.url = `data:${mime};base64,${media.toString('base64')}`;
+          }
+        } catch {}
+        return base;
+      });
+  }
+
+  function pushPanelOutboxMedia(key, kind, buf, meta = {}) {
+    const sub = panelOutboxMediaDir();
+    const ext = kind === 'voice' ? '.wav' : '.png';
+    const file = path.join(sub, `${Date.now()}-${crypto.randomBytes(4).toString('hex')}${ext}`);
+    fs.writeFileSync(file, buf);
+    const entry = {
+      id: crypto.randomUUID(),
+      at: Date.now(),
+      key,
+      kind,
+      file,
+      mime: kind === 'voice' ? 'audio/wav' : 'image/png',
+      status: 'pending',
+      ...meta
+    };
+    const written = appendPanelOutbox(entry);
+    if (!written.ok) throw new Error(written.error);
+    return entry;
+  }
+
+  async function flushPanelBatch(key) {
+    const st = panelBatches.get(key);
+    if (!st) return { ok: true, skipped: true };
+    panelBatches.delete(key);
+    if (st.timer) clearTimeout(st.timer);
+    const items = st.items.filter((it) => it.text || Number(it.imageCount) > 0 || (Array.isArray(it.images) && it.images.length));
+    if (!items.length) return { ok: true, skipped: true };
+    const prompt = buildPanelWakeEnvelope(key, items);
+    // 2.3.4-rc.2：面板图片经插件媒体库（/api/dsmp/media/file，本地只读）转给
+    // DSH 会话；QQ 侧媒体管线不变。
+    const media = [];
+    const base = String(cfg.dsh?.baseUrl || '').replace(/\/+$/, '');
+    for (const it of items) {
+      for (const sha1 of (Array.isArray(it.images) ? it.images : [])) {
+        if (!/^[a-f0-9]{40}$/i.test(String(sha1))) continue;
+        if (!base) continue;
+        media.push({ kind: 'image', url: `${base}/api/dsmp/media/file?sha1=${encodeURIComponent(String(sha1))}` });
+      }
+    }
+    setActiveChannel(key, 'panel');
+    try {
+      return await deliverPrompt(key, prompt, { silent: true, panel: true, media });
+    } catch (error) {
+      log(`[panel] 投递失败：${error?.message ?? error}`);
+      return { ok: false, error: String(error?.message ?? error) };
+    }
+  }
+
+  function queuePanelMessage(key, item) {
+    const now = Date.now();
+    const cid = String(item.clientMsgId || '').trim();
+    if (cid) {
+      const seen = panelSeen.get(key) ?? new Map();
+      const hit = seen.get(cid);
+      if (hit && now - hit < 10 * 60 * 1000) return { ok: true, deduped: true };
+      seen.set(cid, now);
+      if (seen.size > 500) {
+        for (const [id, ts] of seen) if (now - ts > 10 * 60 * 1000) seen.delete(id);
+      }
+      panelSeen.set(key, seen);
+    }
+    const images = Array.isArray(item.images)
+      ? item.images.map(String).filter((sha1) => /^[a-f0-9]{40}$/i.test(sha1)).slice(0, 4)
+      : [];
+    const st = panelBatches.get(key) ?? { items: [], timer: null };
+    st.items.push({
+      text: String(item.text || ''),
+      imageCount: images.length || (Number(item.imageCount) || 0),
+      images,
+      clientMsgId: cid,
+      at: now
+    });
+    while (st.items.length > PANEL_BATCH_MAX) st.items.shift();
+    // 2.3.4-rc.2：8 秒窗口从**第一条**消息起算，后续消息只入队、不重置计时器。
+    // 这样「8 秒内到达的消息」才会合并成一轮（与 QQ 一致）；如果上一条已经
+    // 隔了很久，它所在窗口早就 flush 了，新消息自然开一个新窗口。
+    if (!st.timer) {
+      st.timer = setTimeout(() => { flushPanelBatch(key).catch(() => {}); }, PANEL_BATCH_MS);
+      if (typeof st.timer.unref === 'function') st.timer.unref();
+    }
+    panelBatches.set(key, st);
+    return { ok: true, queued: true, batchMs: PANEL_BATCH_MS, size: st.items.length };
   }
 
   function buildWakeReminderPromptV2(key) {

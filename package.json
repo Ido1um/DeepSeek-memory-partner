@@ -1,8 +1,8 @@
 {
   "name": "@local/dsmp",
-  "version": "2.3.2",
+  "version": "2.3.6",
   "private": true,
-  "description": "DeepSeek-memory-partner: memory engine + desktop chat panel in one DSH plugin",
+  "description": "Local-first long-term memory engine, desktop chat panel, memory workbench, and optional QQ bridge for DeepSeek Harness",
   "license": "MIT",
   "author": "Ido1um",
   "repository": {
@@ -50,7 +50,7 @@
     "node": ">=22.13.0"
   },
   "scripts": {
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs test/gateway/*.test.mjs"
   },
   "dsh": {
     "engines": {

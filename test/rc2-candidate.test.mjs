@@ -113,10 +113,10 @@ test('自启动守卫：测试模式与显式关闭都不触碰端口/进程', a
 
 test('版本与发布说明一致，包含回滚步骤', () => {
   const pkg = JSON.parse(read('package.json'));
-  assert.equal(pkg.version, '2.3.2');
+  assert.match(pkg.version, /^2\.3\./);
+  const changelog = read('CHANGELOG.md');
+  assert.ok(changelog.includes(`## ${pkg.version}`), `CHANGELOG 缺少 ${pkg.version} 段`);
   const doc = read('docs/DSMP-2.3.2.md');
   assert.match(doc, /^# DSMP 2\.3\.2/m);
   assert.match(doc, /rollback/i);
-  const changelog = read('CHANGELOG.md');
-  assert.match(changelog, /^## 2\.3\.2 —/m);
 });
