@@ -1,6 +1,8 @@
-# DSMP 2.3.7 — 面板前端交互体验与信息架构优化
+# DSMP 2.3.7 — 面板前端交互优化与 Rune 3.1.3 记忆内核定名
 
-2.3.7 聚焦桌面面板（`lib/client.js`）的信息架构收敛、统一交互反馈、聊天/记忆/星图/连接/设置五大高频体验优化与性能提升。后端 `/api/dsmp/...` 接口契约、记忆引擎（`vendor/memory/`）与 QQ Bridge（`components/DSH-QQ-bridge/`）均未修改，无数据格式变更。
+2.3.7 包含两部分更新：
+1. **记忆内核定名 Rune 3.1.3（只做标识）**：明确产品层（**DSMP 2.3.7**）与记忆内核层（**Rune 3.1.3**）独立演进边界。`vendor/memory/package.json` 新增 `displayName: "Rune"`，`GET /api/dsmp/status` 顶层新增 `kernel: { name, packageName, version }`，面板「设置 → 关于 / 记忆控制」展示内核名称与版本。内核包名（`@local/deepseek-memory`）、导入路径、MCP 注册名与记忆数据格式均保持不变。
+2. **面板前端交互体验与信息架构优化**（`lib/client.js`）：收敛入口层级、统一交互反馈、升级聊天/记忆/星图/QQ/设置五大模块体验与性能。现有 `/api/dsmp/...` 接口与记忆数据格式均向后兼容。
 
 ## 1. 信息架构变化与旧 → 新映射
 

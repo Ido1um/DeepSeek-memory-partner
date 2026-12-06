@@ -2,7 +2,7 @@
   "name": "@local/dsmp",
   "version": "2.3.7",
   "private": true,
-  "description": "Local-first long-term memory engine, desktop chat panel, memory workbench, and optional QQ bridge for DeepSeek Harness",
+  "description": "DeepSeek-memory-partner (DSMP): local-first long-term memory product powered by the Rune memory kernel, with desktop chat panel, memory workbench, and optional QQ bridge for DeepSeek Harness",
   "license": "MIT",
   "author": "Ido1um",
   "repository": {
@@ -14,6 +14,7 @@
     "deepseek-harness",
     "plugin",
     "memory",
+    "rune",
     "agent",
     "qq",
     "desktop"

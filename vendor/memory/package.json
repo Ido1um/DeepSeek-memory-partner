@@ -1,9 +1,10 @@
 {
   "name": "@local/deepseek-memory",
+  "displayName": "Rune",
   "version": "3.1.3",
   "private": true,
   "type": "module",
-  "description": "7 天滚动记忆：日志/归档/检索 + 模型交接摘要与长期事实卡 + MCP 检索工具。可被 qq-bridge 或其他程序以本地包方式引用。",
+  "description": "Rune 记忆内核（Rune Kernel）：DSMP 的 7 天滚动记忆内核——日志/归档/检索 + 模型交接摘要与长期事实卡 + MCP 检索工具。可被 qq-bridge 或其他程序以本地包方式引用。",
   "engines": {
     "node": ">=22.13.0"
   },
