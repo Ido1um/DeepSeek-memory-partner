@@ -1,6 +1,6 @@
 # DeepSeek-memory-partner（DSMP）
 
-[English](README.en.md) · [安装指南](INSTALL.md) · [变更记录](CHANGELOG.md) · [2.3.6 发布说明](docs/DSMP-2.3.6.md) · [MIT License](LICENSE)
+[English](README.en.md) · [安装指南](INSTALL.md) · [2.3.6 测试报告](docs/benchmarks/DSMP-2.3.6-report.md) · [DSMP-Benchmark](https://github.com/Ido1um/DSMP-Benchmark) · [变更记录](CHANGELOG.md) · [MIT License](LICENSE)
 
 **DeepSeek-memory-partner（DSMP）** 是面向 [DeepSeek Harness（DSH）](https://github.com/deepseek-ai) 的**本地优先**一体化插件，将**结构化长期记忆引擎**、**桌面聊天面板**、**可视化记忆工作台**与**可选 QQ 桥接**整合在同一套代码库中。
 
@@ -42,6 +42,21 @@
 - **2.3.3**：新增「设置 → 导入记忆文件」（JSON / TXT / MD / JSONL），支持模型建议整理、冲突逐条裁决与整批撤销恢复旧值；修复作废即时重建与属性纠正默认 `supersede`。
 
 完整历史见 [CHANGELOG.md](CHANGELOG.md)。
+
+---
+
+## 基准测试与 2.3.6 可视化报告
+
+DSMP 配套独立、离线可复现的四层记忆评测框架 **[DSMP-Benchmark](https://github.com/Ido1um/DSMP-Benchmark)**（L0 确定性回归 / L1 断网沙箱与三入口 Trace / L2 两臂语义对照 / L3 30 天跨月轮转对照）。
+
+![DSMP 2.3.6 四层基准测试总览](docs/benchmarks/charts/overview-2.3.6.svg)
+
+- **L0 引擎回归**：24 个故事族 / **87/87 断言全通过**，G1–G4 硬门零违规，0 模型调用，`--jobs 1/4` 冻结字节一致。
+- **L1 隔离宿主**：断网 Windows Sandbox **20/20 签收通过**，`panel` / `qq-bridge` / `native-tool` 三入口脱敏 Trace 14/14 校验通过。
+- **L2 语义评测**：24 道合成用例中 `full` 臂 **24/24**（`none` 臂 8/24，`Memory Lift = +16`，8 道无依据题零编造）。
+- **L3 长期轮转**：30 天跨月同条件对照 **4/4 次轮转与一次性交接零重复**，稳态每轮提示词降低 **17.8%**。
+
+👉 查看完整图表与复现命令：**[DSMP 2.3.6 基准测试可视化报告](docs/benchmarks/DSMP-2.3.6-report.md)** · **[DSMP-Benchmark 仓库](https://github.com/Ido1um/DSMP-Benchmark)**
 
 ---
 

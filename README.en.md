@@ -1,6 +1,6 @@
 # DeepSeek-memory-partner (DSMP)
 
-[中文](README.md) · [Installation](INSTALL.md) · [Changelog](CHANGELOG.md) · [Release Notes (2.3.6)](docs/DSMP-2.3.6.md) · [MIT License](LICENSE)
+[中文](README.md) · [Installation](INSTALL.md) · [2.3.6 Benchmark Report](docs/benchmarks/DSMP-2.3.6-report.md) · [DSMP-Benchmark](https://github.com/Ido1um/DSMP-Benchmark) · [Changelog](CHANGELOG.md) · [MIT License](LICENSE)
 
 **DeepSeek-memory-partner (DSMP)** is a **local-first**, all-in-one plugin for [DeepSeek Harness (DSH)](https://github.com/deepseek-ai) that bundles a **structured long-term memory engine**, a **desktop chat panel**, a **local memory workbench**, and an **optional QQ bridge**.
 
@@ -42,6 +42,21 @@ All memory ledgers, media assets, and settings stay inside a local directory you
 - **2.3.3**: Added Settings → Memory File Import (JSON / TXT / MD / JSONL) with model-assisted planning, per-conflict selection, and reversible batches, plus immediate card rebuild on invalidation and default `supersede` versioning.
 
 See [CHANGELOG.md](CHANGELOG.md) for the full release history.
+
+---
+
+## Benchmarks & 2.3.6 Visual Report
+
+DSMP is evaluated with the standalone, reproducible four-layer benchmark suite **[DSMP-Benchmark](https://github.com/Ido1um/DSMP-Benchmark)** (L0 deterministic regression, L1 offline sandbox & 3-entry trace, L2 paired semantic evaluation, and L3 30-day cross-month rotation compare).
+
+![DSMP 2.3.6 Benchmark Overview](docs/benchmarks/charts/overview-2.3.6.svg)
+
+- **L0 Deterministic Engine**: **87 / 87 assertions pass** across 24 story families, 0 hard-gate violations (G1–G4), 0 model calls, byte-identical `freeze.json` across `--jobs 1` and `--jobs 4`.
+- **L1 Isolated Host**: **20 / 20** offline Windows Sandbox sign-off checks passed; 3-entry sanitized trace (`panel`, `qq-bridge`, `native-tool`) passed 14/14 checks with zero raw-text leakage.
+- **L2 Paired Semantic Eval**: `full` arm scored **24 / 24** vs `none` **8 / 24** (`+16 Memory Lift`, 0 hallucinations on 8 absent cases).
+- **L3 30-Day Rotation Compare**: **4 / 4** scheduled rotations and one-shot handovers verified with 0 duplicate handovers and **−17.8%** lower steady-state per-turn prompt size.
+
+👉 Read the full visual report & reproduction commands: **[DSMP 2.3.6 Benchmark Report](docs/benchmarks/DSMP-2.3.6-report.md)** · **[DSMP-Benchmark Repository](https://github.com/Ido1um/DSMP-Benchmark)**
 
 ---
 

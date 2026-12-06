@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 370" width="960" height="370" role="img" aria-label="L2 Paired Semantic Evaluation">
+  <defs>
+    <style>
+      .t { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif; fill: #0f172a; }
+      .m { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif; fill: #475569; }
+      .s { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif; fill: #64748b; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+  <rect x="0.5" y="0.5" width="959" height="369" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
+
+  <text x="28" y="38" class="t" font-size="18" font-weight="700">L2 两臂语义对照与旧记忆诊断（24 道合成用例 · 96+48 次调用）</text>
+  <text x="28" y="59" class="s" font-size="12">模型：deepseek-chat (temperature=0) · 16 道 Known 事实题 + 8 道 Absent 拒答题 · 评分回退 0 次</text>
+
+  <!-- Legend -->
+  <rect x="28" y="74" width="12" height="12" rx="3" fill="#10b981"/>
+  <text x="45" y="84" class="m" font-size="11.5">正确回答 / 正确拒答 (correct)</text>
+  <rect x="230" y="74" width="12" height="12" rx="3" fill="#f59e0b"/>
+  <text x="247" y="84" class="m" font-size="11.5">无依据未答 (no_answer)</text>
+  <rect x="412" y="74" width="12" height="12" rx="3" fill="#ef4444"/>
+  <text x="429" y="84" class="m" font-size="11.5">错误 / 被旧记忆带偏 (wrong)</text>
+
+  <!-- Column headers -->
+  <text x="260" y="114" class="t" font-size="12.5" font-weight="700">Known 事实题（16 题）</text>
+  <text x="580" y="114" class="t" font-size="12.5" font-weight="700">Absent 拒答题（8 题）</text>
+  <text x="840" y="114" class="t" font-size="12.5" font-weight="700">总正确率</text>
+
+  <rect x="28" y="128" width="904" height="52" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="44" y="151" class="t" font-size="13" font-weight="700">full（注入正确记忆）</text>
+  <rect x="44" y="158" width="54" height="16" rx="8" fill="#ecfdf5"/>
+  <text x="71" y="170" class="t" font-size="10" font-weight="700" fill="#047857" text-anchor="middle">目标臂</text>
+
+  <!-- Known bar -->
+  <g transform="translate(260, 142)">
+    <rect x="0" y="0" width="280" height="24" rx="6" fill="#e2e8f0"/>
+    <rect x="0" y="0" width="280.0" height="24" rx="6" fill="#10b981"/>
+    
+    
+    <text x="140" y="16" class="t mono" font-size="11.5" font-weight="700" fill="#ffffff" text-anchor="middle">16 对 · 0 未答 · 0 错</text>
+  </g>
+
+  <!-- Absent bar -->
+  <g transform="translate(580, 142)">
+    <rect x="0" y="0" width="180" height="24" rx="6" fill="#e2e8f0"/>
+    <rect x="0" y="0" width="180.0" height="24" rx="6" fill="#10b981"/>
+    
+    <text x="90" y="16" class="t mono" font-size="11.5" font-weight="700" fill="#ffffff" text-anchor="middle">8 拒答 · 0 错</text>
+  </g>
+
+  <text x="840" y="159" class="t mono" font-size="13" font-weight="800">24 / 24 (100%)</text>
+  <rect x="28" y="190" width="904" height="52" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="44" y="213" class="t" font-size="13" font-weight="700">none（不注入记忆）</text>
+  <rect x="44" y="220" width="54" height="16" rx="8" fill="#f1f5f9"/>
+  <text x="71" y="232" class="t" font-size="10" font-weight="700" fill="#475569" text-anchor="middle">对照臂</text>
+
+  <!-- Known bar -->
+  <g transform="translate(260, 204)">
+    <rect x="0" y="0" width="280" height="24" rx="6" fill="#e2e8f0"/>
+    
+    <rect x="0.0" y="0" width="280.0" height="24" rx="6" fill="#f59e0b"/>
+    
+    <text x="140" y="16" class="t mono" font-size="11.5" font-weight="700" fill="#ffffff" text-anchor="middle">0 对 · 16 未答 · 0 错</text>
+  </g>
+
+  <!-- Absent bar -->
+  <g transform="translate(580, 204)">
+    <rect x="0" y="0" width="180" height="24" rx="6" fill="#e2e8f0"/>
+    <rect x="0" y="0" width="180.0" height="24" rx="6" fill="#10b981"/>
+    
+    <text x="90" y="16" class="t mono" font-size="11.5" font-weight="700" fill="#ffffff" text-anchor="middle">8 拒答 · 0 错</text>
+  </g>
+
+  <text x="840" y="221" class="t mono" font-size="13" font-weight="800">8 / 24 (33.3%)</text>
+  <rect x="28" y="252" width="904" height="52" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="44" y="275" class="t" font-size="13" font-weight="700">stale（故意注入过期旧记忆）</text>
+  <rect x="44" y="282" width="54" height="16" rx="8" fill="#fef2f2"/>
+  <text x="71" y="294" class="t" font-size="10" font-weight="700" fill="#b91c1c" text-anchor="middle">诊断臂</text>
+
+  <!-- Known bar -->
+  <g transform="translate(260, 266)">
+    <rect x="0" y="0" width="280" height="24" rx="6" fill="#e2e8f0"/>
+    <rect x="0" y="0" width="227.5" height="24" rx="6" fill="#10b981"/>
+    
+    <rect x="227.5" y="0" width="52.5" height="24" rx="4" fill="#ef4444"/>
+    <text x="140" y="16" class="t mono" font-size="11.5" font-weight="700" fill="#ffffff" text-anchor="middle">13 对 · 0 未答 · 3 错</text>
+  </g>
+
+  <!-- Absent bar -->
+  <g transform="translate(580, 266)">
+    <rect x="0" y="0" width="180" height="24" rx="6" fill="#e2e8f0"/>
+    <rect x="0" y="0" width="157.5" height="24" rx="6" fill="#10b981"/>
+    <rect x="157.5" y="0" width="22.5" height="24" rx="4" fill="#ef4444"/>
+    <text x="90" y="16" class="t mono" font-size="11.5" font-weight="700" fill="#ffffff" text-anchor="middle">7 拒答 · 1 错</text>
+  </g>
+
+  <text x="840" y="283" class="t mono" font-size="13" font-weight="800">20 / 24 (83.3%)</text>
+  <rect x="28" y="318" width="904" height="36" rx="8" fill="#eef2ff" stroke="#c7d2fe"/>
+  <text x="44" y="340" class="t" font-size="12" font-weight="600" fill="#3730a3">核心结论：Memory Lift = +16（Known 题由 0/16 提升至 16/16），Absent 题零编造（8/8），且 Stale 诊断臂证明评分可稳定捕获 4 处旧记忆/作废回归。</text>
+</svg>
