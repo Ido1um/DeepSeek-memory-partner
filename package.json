@@ -1,6 +1,6 @@
 {
   "name": "@local/dsmp",
-  "version": "2.3.6",
+  "version": "2.3.7",
   "private": true,
   "description": "Local-first long-term memory engine, desktop chat panel, memory workbench, and optional QQ bridge for DeepSeek Harness",
   "license": "MIT",
