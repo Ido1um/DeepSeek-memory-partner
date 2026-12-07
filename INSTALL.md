@@ -1,4 +1,7 @@
-# 安装 DeepSeek-memory-partner 2.3.6
+# 安装 Lumielle（星语）2.3.8
+
+> 产品版本：**Lumielle 2.3.8**（原名 DeepSeek-memory-partner / DSMP） · 记忆内核：**Rune 3.1.3**  
+> 技术包名与插件 ID 继续沿用 `@local/dsmp` / `dsmp`（历史技术标识），从旧版 DSMP 升级无需迁移目录或配置。
 
 ## 核心插件
 
@@ -10,9 +13,9 @@
    ```
 
 3. 重启 DSH。打开侧边栏「记忆面板 → 设置」，选择一个可写的本地记忆目录（首次试用可用空目录）。
-4. 检查本机宿主的 `GET /api/dsmp/status`，确认 `version` 为 `2.3.6`，随后即可在面板测试本地聊天、记忆注入与记忆文件导入。
+4. 检查本机宿主的 `GET /api/dsmp/status`，确认返回 `name: "Lumielle"`、`version: "2.3.8"` 以及 `kernel: { name: "Rune", version: "3.1.3", ... }`，随后即可在面板中使用本地聊天、长期记忆、3D 星图与记忆文件导入。
 
-手工链接时，在目标 profile 的 `package.json` 中新增依赖 `"@local/dsmp": "link:<DSMP_PLUGIN_ROOT>"`，并将 `"@local/dsmp"` 加入 `dsh.profile.bundles`，再将该 profile 的 `node_modules/@local/dsmp` 链接到插件目录。升级或更换版本前请先备份 profile 与记忆目录。
+手工链接时，在目标 profile 的 `package.json` 中新增依赖 `"@local/dsmp": "link:<DSMP_PLUGIN_ROOT>"`，并将 `"@local/dsmp"` 加入 `dsh.profile.bundles`，再将该 profile 的 `node_modules/@local/dsmp` 链接到插件目录。升级或更换版本前请先在「设置 → 记忆与数据」备份记忆目录与 profile。
 
 ## 可选 QQ 桥接
 
@@ -20,7 +23,7 @@
 
 ## 评测追踪（可选，默认关闭）
 
-仅在测试/集成验收需要确认注入钩子与工具调用情况时，可设置环境变量 `DSMP_EVAL_TRACE=<测试目录>`，插件会向该目录下的 `eval-trace.jsonl` 追加脱敏追踪行（仅含提示词 SHA-256 哈希、长度、段落标记与元信息，不记录原文、参数或记忆值）。不设置该变量时零开销且不写文件。
+仅在测试或集成验收需要确认注入钩子与工具调用情况时，可设置环境变量 `DSMP_EVAL_TRACE=<测试目录>`，插件会向该目录下的 `eval-trace.jsonl` 追加脱敏追踪行（仅含提示词 SHA-256 哈希、长度、段落标记与元信息，不记录原文、参数或记忆值）。不设置该变量时零开销且不写文件。
 
 ## 测试与打包
 

@@ -1,5 +1,13 @@
 # 变更记录
 
+## 2.3.8 — 产品更名 Lumielle（星语）与检索时间确定性修复
+
+- **产品更名 Lumielle（星语）**：产品名由 DeepSeek-memory-partner（DSMP）正式更名为 **Lumielle（星语）**，记忆内核保持 **Rune 3.1.3**（延续 2.3.7 确立的产品层与内核层独立演进边界）。
+- **状态接口与面板标识同步**：`GET /api/dsmp/status` 的 `name` 改为 `Lumielle` 并新增顶层 `product: { id, name, zh, formerName, packageName }` 字段，`kernel` 保持 `Rune 3.1.3`；设置页「记忆控制」「关于」卡片、记忆文件导入说明、脱敏诊断摘要与本地提示文案全面更新为 Lumielle，且产品与版本号改为动态读取（修复 2.3.7 关于卡片与诊断摘要中的静态版本硬编码）。
+- **零破坏兼容（历史技术标识保留）**：本次仅调整品牌层；包名（`@local/dsmp`）、插件 ID（`dsmp`）、HTTP 路由前缀（`/api/dsmp/*`）、原生工具前缀（`dsmp_memory_*`）、内核包名（`@local/deepseek-memory`）、设置命名空间与本地记忆数据格式全部保留，旧版可无损直接升级。
+- **内核检索时间确定性修复**：`vendor/memory/src/scoring-runner.mjs` 的 `search()` 将调用方传入的 `now` 透传给 `routeQuery(q, { now })`，修复相对时间任务问法在固定时钟回放场景下依赖真实系统时钟的问题。
+- **回归测试**：新增 `test/brand-2.3.8.test.mjs` 验证品牌标识、内核标识与历史技术 ID 兼容性，更新 `test/panel-format-2.3.7.test.mjs` 脱敏诊断摘要断言。
+
 ## 2.3.7 — 面板前端交互体验优化与 Rune 3.1.3 记忆内核定名
 
 - 记忆内核定名 **Rune 3.1.3**（只做标识）：明确产品与内核分层——**DSMP**（2.3.7）为产品层，记忆引擎内核定名 **Rune**（3.1.3，独立于产品版本演进）；`vendor/memory/package.json` 新增 `displayName: "Rune"`，`GET /api/dsmp/status` 顶层新增 `kernel: { name, packageName, version }`，面板状态与设置页显示内核版本。内核包名（`@local/deepseek-memory`）、导入路径、MCP 注册名与记忆数据格式全部保持不变。

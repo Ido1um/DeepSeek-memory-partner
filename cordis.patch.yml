@@ -1,4 +1,5 @@
-# DSMP (DeepSeek-memory-partner): memory engine + desktop chat panel in one plugin.
+# Lumielle（星语，原名 DSMP / DeepSeek-memory-partner）: Rune memory kernel + desktop chat panel in one plugin.
+# Technical id stays `dsmp` / `@local/dsmp` (historical identifier, kept for compatibility).
 # Host half: /api/dsmp/* routes and the vendored memory engine.
 # Client half: a sidebar panellist entry plus its keyed main page.
 - insert:

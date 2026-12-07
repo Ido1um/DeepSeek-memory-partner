@@ -106,7 +106,7 @@ test('buildSanitizedDiagnostics strips local paths, long hex tokens, and numeric
     ]
   });
 
-  assert.match(summary, /DSMP 诊断摘要（脱敏）/);
+  assert.match(summary, /Lumielle 诊断摘要（脱敏）/);
   assert.match(summary, /8765=open/);
   assert.match(summary, /3001=refused/);
   assert.match(summary, /owner=dsmp/);

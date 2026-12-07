@@ -773,7 +773,7 @@ export function search({
   // 3.1 B：问法路由（route.mjs）——把问法翻成槽位/主题/主体，词法仍走 tokensOf。
   // match='smart' 用于真实整句问法；'substring' 保留给 CLI 关键词查询；
   // 'tokens' 与 smart 同义（旧调用兼容）。
-  const route = routeQuery(q);
+  const route = routeQuery(q, { now });
   const wantSmart = match === 'smart' || match === 'tokens';
   const hitTokens = wantSmart ? tokensOf(q) : null;
   const tokenHit = hitTokens && hitTokens.length ? hitTokens : null;
