@@ -1164,7 +1164,7 @@ export function createMemoryEngine({
           const r = windowLedger.reconcileSession({ dir: dataDir(), sessionId: sid, sinceMs: startOfDay.getTime(), rawTexts: raws, rawMessages: rawMsgs });
           summary.push({ key, sessionId: sid, ...r });
           lines.push(
-            `${new Date(now).toISOString()} ${key} ${sid.slice(0, 12)} turns=${r.turns} incomplete=${r.incomplete} spoken=${r.spoken} feels=${r.feels} raw=${r.rawUsers} notInRaw=${r.notInRawCount} rawNotInWindow=${r.rawNotInWindowCount}`
+            `${new Date(now).toISOString()} ${key} ${sid.slice(0, 12)} turns=${r.turns} incomplete=${r.incomplete} spoken=${r.spoken} raw=${r.rawUsers} notInRaw=${r.notInRawCount} rawNotInWindow=${r.rawNotInWindowCount}`
           );
         }
         if (lines.length) {

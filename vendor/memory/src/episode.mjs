@@ -108,13 +108,6 @@ export function episodeFromTurns(seg, { fidelity = '', key = '' } = {}) {
   const thoughts = seg
     .map((r) => ({ turn: Number(r.turn) || 0, text: head(String(r?.reply?.text || '').trim(), 160) }))
     .filter((t) => t.text);
-  const feelings = [];
-  for (const r of seg) {
-    for (const f of Array.isArray(r.feels) ? r.feels : []) {
-      const text = String(f?.text || '').trim();
-      if (text) feelings.push({ turn: Number(r.turn) || 0, text, src: String(f.src || 'reply') });
-    }
-  }
   return {
     v: EPISODE_VERSION,
     id: episodeId(day, first.sessionId, first.turn),
@@ -137,8 +130,6 @@ export function episodeFromTurns(seg, { fidelity = '', key = '' } = {}) {
     })),
     syntheticTurns,
     thoughts,
-    feelings,
-    feelingsKnown: feelings.length > 0,
     fidelity: fid,
     rawRefs: [],
     summarized: false,

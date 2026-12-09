@@ -1,13 +1,13 @@
 {
   "name": "@local/dsmp",
-  "version": "2.3.8",
+  "version": "2.3.10",
   "private": true,
   "description": "Lumielle (星语, formerly DeepSeek-memory-partner / DSMP): local-first long-term memory product powered by the Rune memory kernel, with desktop chat panel, memory workbench, and optional QQ bridge for DeepSeek Harness",
   "license": "MIT",
   "author": "Ido1um",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Ido1um/DeepSeek-memory-partner.git"
+    "url": "https://github.com/Asterelys-Labs/lumielle.git"
   },
   "keywords": [
     "lumielle",

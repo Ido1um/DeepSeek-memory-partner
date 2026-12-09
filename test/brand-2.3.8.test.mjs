@@ -8,9 +8,12 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const json = (rel) => JSON.parse(read(rel));
 
-test('product is renamed to Lumielle 2.3.8', () => {
+test('product is renamed to Lumielle (2.3.x)', () => {
   const pkg = json('package.json');
-  assert.equal(pkg.version, '2.3.8');
+  // 允许预发布后缀（如 2.3.10-rc.1）；版本线仍要求 2.3.x 且 patch >= 8
+  const versionMatch = /^2\.3\.(\d+)(?:-[0-9A-Za-z.-]+)?$/.exec(pkg.version);
+  assert.ok(versionMatch, `expected 2.3.x version, got ${pkg.version}`);
+  assert.ok(Number(versionMatch[1]) >= 8, `expected >= 2.3.8, got ${pkg.version}`);
   assert.match(pkg.description, /Lumielle/);
 });
 

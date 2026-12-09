@@ -12,7 +12,6 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { createSendQuota, effectiveSendLimits, patchSendLimits, sendLimitTier, unknownDelivery } from './send-limits.mjs';
-import { stripFeelBlocks, recordFeelNotes } from './feel-hidden.mjs';
 import yaml from 'js-yaml';
 import { extractPresetPrefix, presetPromptBlockers, presetPromptWarnings, renderPresetPromptYaml } from './preset-prompt.js';
 import { GEN1_ROLE_LINE_RE, parseRoleSections, roleCharStats, roleSectionReport, selectRoleText } from './role-card.js';
@@ -28,6 +27,8 @@ import { ensureDshBaseUrl } from './dsh-port.mjs';
 import { mdToPlain, splitForQQ, truncateText, truncateTextTail } from './md-to-plain.js';
 import { SENSITIVE_RE } from './sensitive.js';
 import { looksLikeUnfinished } from './v2-wait.js';
+import { shouldProactiveWake, countFreshUnread } from './proactive-wake.mjs';
+import { cleanWindowReply } from './window-reply.mjs';
 import { compactModelMessage, describeAge } from './qq-model-view.js';
 import { safeFetchBuffer, looksLikeImageBuffer } from './safe-fetch.js';
 import { GENERATED_DIR } from './ai-image.js';
@@ -2598,7 +2599,6 @@ function qqAgentsRoot() {
   const pendingWakeLeaseTimers = new Map(); // key -> timeout：防止 accepted 但无 turn/end 的唤醒把 key 永久标记为 busy
   const wakeConfigUpdatedKeys = new Set();
   const markReadCalledKeys = new Set();
-  const wakeConfigMissCount = new Map();
   const reverse = new Map(); // sessionId -> conv key
   for (const [key, sessionId] of Object.entries(state.sessions)) reverse.set(sessionId, key);
   // 新版 DSH 事件流需要显式 follow；启动时为已持久化的 QQ 会话补上。
@@ -3034,7 +3034,6 @@ let dshPresetAt = 0;          // 上次成功拉取 preset 清单的时间（周
     queuedHintAt.delete(key);
     slangSubmitTimes.delete(key);
     feedbackTimes.delete(key);
-    wakeConfigMissCount.delete(key);
     wakeConfigUpdatedKeys.delete(key);
     markReadCalledKeys.delete(key);
   }
@@ -3309,17 +3308,8 @@ let dshPresetAt = 0;          // 上次成功拉取 preset 清单的时间（周
     const recent = mode === 'refresh' && wakeSnapshot?.recent?.findLast(message => message.isOwner && !message.isSelf);
     const query = incoming?.text || recent?.text || (wakeSnapshot ? '' : memoryWindow.ownerTextOf(promptText));
     const composed = memoryEngine.composePrompt(key, sessionId, promptText, { mode, previous: context.sections, query });
-    if (mode === 'refresh' && windowLedgerOn(key)) {
-      try {
-        const slice = memoryWindow.formatRecentSlice(memoryDataDir(), sessionId, { hours: 24, maxChars: 2400, fallbackTurns: 6 });
-        if (slice?.text) {
-          composed.text = `${slice.text}\n\n${composed.text}`;
-          composed.blocks.unshift({ k: 'qq-recent', text: slice.text });
-        }
-      } catch (error) {
-        log(`QQ 注入：近期原话读取失败：${error?.message ?? error}`);
-      }
-    }
+    // 2.3.9：压力刷新（mode=refresh，阈值 60%）只重铺规则 + 最新事实卡 + 待办 + 检索，不再前置「最近一天原话」。
+    // 刷新点上下文还没丢，逐字原话边际价值低、还会把旧 reply 一起带出来；交接摘要只在轮转/新会话（opening）注入。
     tracePrompt('qq-bridge', {
       sid: sessionId,
       key,
@@ -3896,33 +3886,15 @@ let dshPresetAt = 0;          // 上次成功拉取 preset 清单的时间（周
     return windowText;
   }
 
-  // 发送前把 [[feel]] 切掉：正文照发，感受只进账本；顺带记下「她真正说了什么」。
+  // 发送前把旧格式 [[feel]] 块切掉（正文照发），并记下「她真正说了什么」。
   function stripFeelForSend(text, { key = '', tool = '' } = {}) {
-    const raw = String(text ?? '');
-    let out = raw;
-    let feels = [];
-    try {
-      const res = memoryWindow.stripFeels(raw);
-      if (res.feels.length && !res.text) {
-        // 整条消息只有感受：不能发空消息，交给调用方跳过。
-        out = '';
-      } else if (res.text) {
-        out = res.text;
-      }
-      feels = res.feels;
-    } catch (error) {
-      log(`感受剥离失败（${tool}）：${error?.message ?? error}`);
-    }
+    const out = memoryWindow.stripFeelBlocks(String(text ?? ''));
     const sessionId = String(state.sessions?.[key] || '');
     try {
-      if (sessionId && dsmpWriterOn()) {
-        enqueueDsmpMemory(sessionId, 'note-spoken', { key, sessionId, tool, text: out, feels });
-      } else if (sessionId) {
-        memoryWindow.noteSpoken({ key, sessionId, tool, text: out, feels });
-      }
+      if (sessionId && dsmpWriterOn()) enqueueDsmpMemory(sessionId, 'note-spoken', { key, sessionId, tool, text: out });
+      else if (sessionId) memoryWindow.noteSpoken({ key, sessionId, tool, text: out });
     } catch {}
-    if (feels.length) log(`感受已隐藏：${feels.length} 条（${tool}，只进账本）`);
-    return { text: out, feels };
+    return { text: out };
   }
 
   function finishWindowTurn(key, sessionId, ended) {
@@ -3934,12 +3906,17 @@ let dshPresetAt = 0;          // 上次成功拉取 preset 清单的时间（周
       if (memoryWindow.getDraft(sessionId)?.key === key) memoryWindow.dropTurn(sessionId);
       return;
     }
+    // 2.3.9 补丁：reply 只留真正的回复文本，去掉「没有新消息。」这类内部状态回执
+    // （回复检查/潜水提醒会在同一 turn 里追加这种句子，否则面板"回复"被它污染）。
+    const rawReply = String(ended?.text || '');
+    const reply = cleanWindowReply(rawReply);
+    if (rawReply.trim() && !reply) log(`窗口账本：本轮 reply 只有内部状态句，已清空（${rawReply.trim().slice(0, 40)}）`);
     const payload = {
       key,
       sessionId,
-      reply: String(ended?.text || ''),
+      reply,
       reason: String(ended?.reason?.kind || ended?.reason || ''),
-      incomplete: !String(ended?.text || '').trim(),
+      incomplete: !rawReply.trim(),
       // 2.3.4：真实轮次耗时（之前写死 0），面板每轮末尾「用时」用得到。
       elapsedMs: startedAt ? Math.max(0, Date.now() - startedAt) : 0
     };
@@ -3954,7 +3931,7 @@ let dshPresetAt = 0;          // 上次成功拉取 preset 清单的时间（周
           contextWindow: p.window,
           mode: String(currentMode || '')
         });
-        if (res) log(`窗口账本：第 ${res.turn} 轮已记录（窗口 ${res.chars} 字，感受 ${res.feels} 条）`);
+        if (res) log(`窗口账本：第 ${res.turn} 轮已记录（窗口 ${res.chars} 字）`);
       } catch (error) {
         log(`窗口账本：收尾失败（${error?.message ?? error}）`);
       }
@@ -5739,7 +5716,7 @@ let dshPresetAt = 0;          // 上次成功拉取 preset 清单的时间（周
           // wake：数值与字符串数组归一化
           if (body.wake && typeof body.wake === 'object') {
             merged.wake = { ...(current.wake ?? {}), ...body.wake };
-            for (const k of ['sleepMinMs', 'sleepMaxMs', 'recommendedSleepMinMs', 'recommendedSleepMaxMs', 'recommendedProbability', 'batchWindowMs', 'maxWakePerMinute', 'maxWakePerHour', 'noActionLimit', 'maxWakeConfigReminders', 'preSleepWaitMs']) {
+            for (const k of ['sleepMinMs', 'sleepMaxMs', 'recommendedSleepMinMs', 'recommendedSleepMaxMs', 'recommendedProbability', 'batchWindowMs', 'maxWakePerMinute', 'maxWakePerHour', 'noActionLimit', 'preSleepWaitMs']) {
               if (merged.wake[k] !== undefined) {
                 const n = Number(merged.wake[k]);
                 merged.wake[k] = Number.isFinite(n) ? n : current.wake?.[k] ?? 0;
@@ -5946,7 +5923,6 @@ let dshPresetAt = 0;          // 上次成功拉取 preset 清单的时间（周
           clearAllPendingWakeLeases();
           wakeConfigUpdatedKeys.clear();
           markReadCalledKeys.clear();
-          wakeConfigMissCount.clear();
           socialV2.paused = false;
           try { atomicWriteJson(SOCIAL_V2_FILE, { conversations: {} }); } catch (error) { log('重置二代状态：写空状态文件失败:', error?.message ?? error); }
           log('控制台：二代 AI 状态已重置（会话、定时器、唤醒配置已清空，工具日志保留）');
@@ -6302,7 +6278,6 @@ let dshPresetAt = 0;          // 上次成功拉取 preset 清单的时间（周
           st.preSleepWaitAccumMs = 0;
           saveSocialV2State();
           wakeConfigUpdatedKeys.add(key);
-          wakeConfigMissCount.delete(key);
           if (st.pendingWakeTimer) {
             clearTimeout(st.pendingWakeTimer);
             st.pendingWakeTimer = null;
@@ -6447,7 +6422,7 @@ let dshPresetAt = 0;          // 上次成功拉取 preset 清单的时间（周
           const messages = Array.isArray(rawMessages)
             ? rawMessages.map((m) => String(m ?? '').trim()).filter(Boolean)
             : (typeof rawMessages === 'string' ? [String(rawMessages).trim()].filter(Boolean) : []);
-          // 3.0：MCP 直发不经过 sendBurstToQQ，这里也要把 [[feel]] 切走（感受只进账本）。
+          // 3.0：MCP 直发不经过 sendBurstToQQ，这里也要把旧格式 [[feel]] 块切走。
           for (let i = messages.length - 1; i >= 0; i--) {
             const cleaned = stripFeelForSend(messages[i], { key, tool: 'send-burst' }).text.trim();
             if (cleaned) messages[i] = cleaned;
@@ -6635,7 +6610,7 @@ let dshPresetAt = 0;          // 上次成功拉取 preset 清单的时间（周
           const messages = Array.isArray(rawMessages)
             ? rawMessages.map((m) => String(m ?? '').trim()).filter(Boolean)
             : (isRawString ? [String(rawMessages).trim()].filter(Boolean) : []);
-          // 3.0：同上——正文发出去，[[feel]] 块只留账本。
+          // 3.0：同上——正文发出去，旧格式 [[feel]] 块直接丢弃。
           for (let i = messages.length - 1; i >= 0; i--) {
             const cleaned = stripFeelForSend(messages[i], { key, tool: 'send-message' }).text.trim();
             if (cleaned) messages[i] = cleaned;
@@ -8402,7 +8377,6 @@ let dshPresetAt = 0;          // 上次成功拉取 preset 清单的时间（周
             let text = String(r?.userRaw?.text || '');
             for (const sp of r?.spoken || []) text += (text ? '\n' : '') + '（她说）' + String(sp?.text || '');
             if (r?.reply?.text) text += (text ? '\n' : '') + '（当时的想法）' + String(r.reply.text);
-            for (const f of r?.feels || []) text += (text ? '\n' : '') + '（心里那句）' + String(f?.text || '');
             if (withBlocks) {
               try { const full = memoryWindow.readWindowText(dir, r); if (full) text += '\n──── 当时窗口 ────\n' + full; } catch { /* 块缺失时忽略 */ }
             }
@@ -8934,7 +8908,6 @@ let dshPresetAt = 0;          // 上次成功拉取 preset 清单的时间（周
           pendingWakeKeys.delete(key);
           wakeConfigUpdatedKeys.delete(key);
           markReadCalledKeys.delete(key);
-          wakeConfigMissCount.delete(key);
           forgetAgentToken(key);
           socialV2.conversations.delete(key);
           seenForwardIds.delete(key);
@@ -9415,23 +9388,9 @@ let dshPresetAt = 0;          // 上次成功拉取 preset 清单的时间（周
       max = Math.max(min, Number(maybeMax) || min);
     }
 
-    const feelNotes = [];
     for (let i = 0; i < messages.length; i++) {
-      const parsed = stripFeelBlocks(messages[i], feelNotes);
-      if (parsed.broken) {
-        log('feel 块未闭合，本条改发兜底话术');
-        messages[i] = '（助手刚才走神了，重说一遍）';
-      } else if (parsed.text !== String(messages[i] ?? '')) {
-        messages[i] = parsed.text || '（嗯。）';
-      }
-    }
-    if (feelNotes.length) {
-      const current = readJsonSafe(path.join(ROOT, 'config.json'), {});
-      const owner = ownerQQ(current);
-      if (owner && key === `private:${owner}`) {
-        const dir = pathValue(expandPlaceholders(current?.memory?.dir)) || defaultMemoryDir();
-        recordFeelNotes({ dir, notes: feelNotes, key, at: Date.now(), log });
-      }
+      const cleaned = memoryWindow.stripFeelBlocks(messages[i]);
+      if (cleaned !== String(messages[i] ?? '')) messages[i] = cleaned || '（嗯。）';
     }
 
     const sent = [];
@@ -12480,9 +12439,9 @@ function getSocialV2State(key) {
     // 时间感放在 base 的最末尾：紧接着就是【唤醒】原因与行动指令，位置最显眼。
     const timeSenseLine = buildTimeSenseLine(st);
     const base = lean
-      ? tokenLine + statusLine + wakeLine + participationLine
+      ? TOOLBOX_LINE + tokenLine + statusLine + wakeLine + participationLine + memoryWindow.RECAP_HINT
         + `【本轮时间】${new Date().toLocaleTimeString('zh-CN', { hour12: false })}。回复静默剩余约 ${Math.ceil(replyTiming.remainingQuietMs / 1000)} 秒。\n\n`
-      : roleLine + identityLine + tokenLine + initialPromptLine + antiAiLine + proactiveLine + stickerLine + replyLine + statusLine + wakeLine + memoryLine + participationLine + preSleepLine + timeSenseLine;
+      : roleLine + identityLine + tokenLine + initialPromptLine + antiAiLine + proactiveLine + stickerLine + replyLine + statusLine + wakeLine + memoryLine + participationLine + preSleepLine + memoryWindow.RECAP_HINT + timeSenseLine;
     // 唤醒原因里的那条消息本身多旧：`atMention@seq194` 这种形态能反查到原消息。
     const triggeredSeq = wakeReasonSeq(reason);
     const triggeredMsg = triggeredSeq ? findV2MessageBySeq(st, triggeredSeq) : null;
@@ -12696,15 +12655,7 @@ function getSocialV2State(key) {
     return { ok: true, queued: true, batchMs: PANEL_BATCH_MS, size: st.items.length };
   }
 
-  function buildWakeReminderPromptV2(key) {
-    const roleState = readRoleState();
-    const roleLine = roleState.role ? `【当前角色】${roleState.role}（完整角色卡请调用 qq_get_prompt 查看）\n\n${TOOLBOX_LINE}` : TOOLBOX_LINE;
-    const identityLine = selfIdentityTextV2();
-    const st = getSocialV2State(key);
-    const tokenLine = `【会话令牌】${st.agentToken}（调用二代状态工具时请在参数中带上此令牌）\n\n`;
-    const preSleepMs = Math.max(0, Number(cfg.socialV2?.wake?.preSleepWaitMs) || 300000);
-    return `${roleLine}${identityLine}${tokenLine}【提醒】你还没有完成回合收尾。请调用 qq_set_wake_config 设置下一次唤醒条件（例如继续潜水多久、@/名字/关键词/提问/概率/指定成员等），或者调用 qq_mark_read 表示你看过且决定不接。这是为了防止你忘记收尾后进入“永眠”。注意：设置潜水前先用 qq_wait_for_messages(timeoutMs=${preSleepMs}) 完成沉睡前观察；等待期间有人说话时查看 newMessages，判断不需要你参与即可收尾。`;
-  }
+
 
   async function sendWakePromptV2(key, reason) {
     if (cfg.socialV2?.enabled === false) return;
@@ -13096,18 +13047,20 @@ function getSocialV2State(key) {
       ensureWakeableV2(st, { key });
       const idleThreshold = Number(p.idleThresholdMs) || 15 * 60 * 1000;
       const idle = Date.now() - (st.lastIncomingAt || 0);
-      const probBase = Number(p.probability);
-      let prob = Math.min(1, Math.max(0, Number.isFinite(probBase) ? probBase : 0.4));
       const pendingThoughts = Array.isArray(st.pendingThoughts) ? st.pendingThoughts.filter((t) => t && (!t.expiresAt || Date.now() < Number(t.expiresAt))).length : 0;
-      if (pendingThoughts > 0) prob = Math.min(1, prob * 1.4);
-      if (st.lastAiReplyAt && Date.now() - Number(st.lastAiReplyAt) < 30 * 60 * 1000) prob *= 0.5;
-      const hour = new Date().getHours();
-      if (hour >= 23 || hour < 8) prob *= 0.3;
-      const recent = Array.isArray(st.recentMessages) ? st.recentMessages : [];
-      const aiCount = recent.filter((m) => m && m.isSelf && Date.now() - Number(m.time || 0) < 60 * 60 * 1000).length;
-      if (aiCount >= 5) prob *= 0.3;
-      if (idle >= idleThreshold && Math.random() < prob && !isConversationBusyV2(key, st)) {
+      const unreadCount = countFreshUnread(st.unread, st.lastReadThroughSeq);
+      // 2.3.9 起不再掷骰子：只有"有未读"或"有真想说且安静够久"才唤醒，否则只静默跳过，避免空对话。
+      const verdict = shouldProactiveWake({
+        unreadCount,
+        pendingThoughts,
+        idleMs: idle,
+        idleThresholdMs: idleThreshold,
+        busy: isConversationBusyV2(key, st),
+      });
+      if (verdict.wake) {
         void sendWakePromptV2(key, 'proactiveCheck').catch((error) => log(`[reserved2] proactive 唤醒异常 ${key}:`, error?.message ?? error));
+      } else {
+        log(`[reserved2] 主动机会检查跳过 ${key}（${verdict.reason}）`);
       }
       scheduleProactiveCheckV2(key);
     }, delay);
@@ -13147,7 +13100,6 @@ function getSocialV2State(key) {
     pendingWakeKeys.clear();
     wakeConfigUpdatedKeys.clear();
     markReadCalledKeys.clear();
-    wakeConfigMissCount.clear();
     messageMediaStore.clear();
   }
 
@@ -13280,7 +13232,6 @@ function getSocialV2State(key) {
           pendingWakeKeys.delete(key);
           wakeConfigUpdatedKeys.delete(key);
           markReadCalledKeys.delete(key);
-          wakeConfigMissCount.delete(key);
           forgetAgentToken(key);
           socialV2.conversations.delete(key);
           seenForwardIds.delete(key);
@@ -13905,8 +13856,8 @@ function getSocialV2State(key) {
                 log(`摘要投喂 turn 结束，静默 (${key})`);
                 continue;
               }
-              // reserved2 防遗忘：每次唤醒回合结束时，若 AI 没有调用 qq_set_wake_config 设置下一次唤醒条件，
-              // 则发送提醒；连续未设置达到上限后重置为默认唤醒配置。静默/后台提醒回合已在上方 continue，不触发。
+              // reserved2 收尾兜底：唤醒回合结束若没有调用 qq_set_wake_config，直接应用默认唤醒配置，
+              // 不再额外投递「设置唤醒条件」提醒回合（它会二次注入规则、多花一次模型调用）。
               if (pendingWakeKeys.has(key)) {
                 pendingWakeKeys.delete(key);
                 disarmPendingWakeLease(key);
@@ -13914,31 +13865,11 @@ function getSocialV2State(key) {
                   ensureWakeableV2(getSocialV2State(key), { key });
                   wakeConfigUpdatedKeys.delete(key);
                   markReadCalledKeys.delete(key);
-                  wakeConfigMissCount.delete(key);
                 } else {
-                  const currentMiss = (wakeConfigMissCount.get(key) ?? 0) + 1;
-                  const maxReminders = Number(cfg.socialV2?.wake?.maxWakeConfigReminders) || 2;
-                  if (currentMiss < maxReminders) {
-                    wakeConfigMissCount.set(key, currentMiss);
-                    pendingWakeKeys.add(key);
-                    armPendingWakeLease(key);
-                    deliverPrompt(key, buildWakeReminderPromptV2(key)).then((result) => {
-                      if (result && result.ok === false) {
-                        pendingWakeKeys.delete(key);
-                        disarmPendingWakeLease(key);
-                      }
-                    }).catch((error) => {
-                      pendingWakeKeys.delete(key);
-                      disarmPendingWakeLease(key);
-                      log(`[reserved2] ${key} 唤醒提醒投递失败: ${error?.message ?? error}`);
-                    });
-                    log(`[reserved2] ${key} 未设置唤醒条件，发送提醒 (${currentMiss}/${maxReminders})`);
-                  } else {
-                    const st = getSocialV2State(key);
-                    st.wakeConfig = defaultWakeConfigV2(key);
-                    saveSocialV2State();
-                    log(`[reserved2] ${key} 连续未设置唤醒条件，已重置为默认唤醒配置`);
-                  }
+                  const st = getSocialV2State(key);
+                  st.wakeConfig = defaultWakeConfigV2(key);
+                  saveSocialV2State();
+                  log(`[reserved2] ${key} 未设置唤醒条件，已应用默认唤醒配置`);
                 }
               }
               // 繁忙期间被暂存的唤醒原因：当前 turn 结束后补一次（定时器类与消息类语义不同，
@@ -14211,7 +14142,6 @@ function getSocialV2State(key) {
         social.exitingSessions.clear();
         wakeConfigUpdatedKeys.clear();
         markReadCalledKeys.clear();
-        wakeConfigMissCount.clear();
         // 长轮询（qq_wait_for_messages）的租约也要清：它的 req.on('close') 在事件流
         // 断开时不一定触发，残留租约会用 429 卡住该会话最长 15 分钟的等待工具。
         activeWaits.clear();

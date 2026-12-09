@@ -675,7 +675,7 @@
           <button class="mini" onclick="loadWindow()">刷新</button>
         </div>
         <div id="winList" class="winlist">加载中…</div>
-        <div class="foot">这里是她那一侧窗口的逐字账本：主人原话、她真正发出的话、她当时的想法、被切走的感受。检索命中时按 turn 区间展开真实上下文。</div>
+        <div class="foot">这里是她那一侧窗口的逐字账本：主人原话、她真正发出的话、她当时的想法。检索命中时按 turn 区间展开真实上下文。</div>
       </div>
     </section>
 
@@ -781,13 +781,12 @@ async function loadWindow() {
     box.innerHTML = r.items.length ? r.items.map((t) => {
       const sp = t.spoken.length ? t.spoken.map((x) => '<div>（她说）' + wbEsc(x) + '</div>').join('') : '';
       const th = t.reply ? '<div>（当时的想法）' + wbEsc(t.reply.slice(0, 600)) + '</div>' : '';
-      const fe = t.feels.length ? '<div class="tf">（心里那句）' + t.feels.map(wbEsc).join(' / ').slice(0, 300) + '</div>' : '';
       const med = (t.media || []).length ? '<div class="tmedia">' + t.media.map((m) => '<img class="thumb" loading="lazy" src="/api/media?sha1=' + encodeURIComponent(m.sha1) + '" title="' + wbEsc(m.mime || 'image') + ' · ' + wbN(m.bytes) + ' B" onclick="window.open(this.src)">').join('') + '</div>' : '';
       return '<div class="turn"><div class="th"><span class="tag">#' + t.turn + '</span><span>' + wbTime(Date.parse(t.at)) + '</span>' +
         '<span>' + wbN(t.chars) + ' 字</span>' + (t.incomplete ? '<span class="tag">未收尾</span>' : '') +
         (t.synthetic ? '<span class="tag">唤醒</span>' : '') +
         t.blocks.map((b) => '<span class="tag">' + wbEsc(b.k) + ':' + wbN(b.chars) + '</span>').join('') + '</div>' +
-        med + '<div class="tu">' + wbEsc(t.user || '（无主人原话）') + '</div>' + sp + th + fe + '</div>';
+        med + '<div class="tu">' + wbEsc(t.user || '（无主人原话）') + '</div>' + sp + th + '</div>';
     }).join('') : '<div class="dim">还没有窗口记录</div>';
   } catch (e) { box.innerHTML = '<div class="dim">加载失败：' + wbEsc(e.message) + '</div>'; }
 }
@@ -799,7 +798,7 @@ async function loadEpisodes() {
     $('epMeta').textContent = '共 ' + r.count + ' 段（最近 ' + r.days + ' 天）';
     box.innerHTML = r.items.length ? r.items.map((ep) => '<div class="epitem"><div class="t">' + wbEsc(ep.title || '（未命名情境）') + '</div>' +
       '<div class="m">' + wbEsc(ep.day || '') + ' · 轮 ' + ep.turnFrom + '–' + ep.turnTo + ' · ' + wbEsc(ep.fidelity || 'live') +
-      ' · 想法 ' + ep.thoughts + ' · 感受 ' + ep.feelings + (ep.summarized ? '' : ' · 未摘要') + '</div>' +
+      ' · 想法 ' + ep.thoughts + (ep.summarized ? '' : ' · 未摘要') + '</div>' +
       (ep.scene ? '<div class="s">' + wbEsc(ep.scene) + '</div>' : '') +
       (ep.topics.length ? '<div class="m">主题：' + ep.topics.map(wbEsc).join(' / ') + '</div>' : '') +
       '<button class="mini" type="button" data-episode="' + wbEsc(ep.id) + '">展开原文</button></div>').join('') : '<div class="dim">该区间没有情境段</div>';

@@ -4,7 +4,6 @@
 //   userRaw  主人原话（composePromptWithMemory 之前的 promptText，抽取的唯一证据）
 //   spoken   她真正发出去的消息（工具发送成功的那几条，工具/参数已 sanitize）
 //   reply    她的内部正文（reserved2 下文本不自动发送，属于「她当时的想法」）
-//   feels    [[feel]]/[[心]] 隐藏块，逐字；只进她自己的阅览路径，不进卡、不发 QQ
 //   window   拼好的完整窗口文本（内容寻址存 window/blocks/<sha1>.txt，行内只留 sha1）
 //
 // 为什么不内嵌正文：卡/摘要每轮都在重复，内嵌会让体积翻倍；内容寻址后同一段卡只存一份。
@@ -14,8 +13,16 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { panelPromptText } from './panel-prompt.mjs';
 
-/** [[feel]]…[[/feel]] 或 [[心]]…[[/心]]，id 可选（h-20261102-8c63be 这类事实 id）。 */
-export const FEEL_RE = /\[\[(?:feel|心)(?::([0-9a-z-]+))?\]\]([\s\S]*?)\[\[(?:\/feel|\/心)\]\]/gi;
+/**
+ * 唤醒信封里的「收尾」提示（2.3.10，QQ 轮唯一文案源）。
+ *
+ * 背景：她每轮收尾时本来会写一段「这一轮发生了什么」的正文，桥接把它记进窗口账本的
+ * reply（面板「当时的想法」）。后来被"不要汇报、不写小作文"压成一句「没有新消息。」。
+ * 这里把这段正文要回来：收尾前写两三句，只进账本、不发给主人；没什么可写就不写。
+ *
+ * 这段只提示、不强制句式；别写成三段式总结（那样会被主人嫌八股）。
+ */
+export const RECAP_HINT = '【收尾】收尾前，如果有值得留档的，就在正文里用两三句写这一轮：他做了什么、我怎么回。没有就不写。这段是写给你自己留档的（进窗口账本），不会发到 QQ；用平常说话的口气，别列点、别写总结腔。\n\n';
 
 const DRAFT_TTL_MS = 30 * 60 * 1000;
 const MAX_USER_RAW = 20000;
@@ -81,20 +88,12 @@ export function nowIso(ts = Date.now()) {
   return new Date(ts).toISOString();
 }
 
-/** 抽隐藏块，返回 { text: 去块后的正文, feels: [{text}] }。未闭合的 [[feel]] 不算（宁可丢，不误存）。 */
-export function stripFeels(input) {
-  const src = String(input ?? '');
-  const feels = [];
-  const text = src.replace(FEEL_RE, (_m, _id, body) => {
-    const t = String(body ?? '').trim();
-    if (t) feels.push({ text: t });
-    return '';
-  });
-  return { text: text.replace(/\n{3,}/g, '\n\n').trim(), feels };
-}
-
-export function extractFeels(input) {
-  return stripFeels(input).feels;
+/** 抽掉隐藏的 [[feel]]/[[心]] 块，只返回正文；块内容直接丢弃（不落账、不展示）。 */
+export function stripFeelBlocks(input) {
+  return String(input ?? '')
+    .replace(/\[\[(?:feel|心)(?::[0-9a-z-]+)?\]\][\s\S]*?\[\[(?:\/feel|\/心)\]\]/gi, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 function readJson(file, dft) {
@@ -349,7 +348,6 @@ export function beginTurn({
     windowText: String(windowText ?? ''),
     blocks: Array.isArray(blocks) ? blocks : [],
     spoken: [],
-    sendFeels: [],
     // 3.1 P3：这一轮带的图片只存引用（sha1），不把字节写进账本。
     mediaRefs: (Array.isArray(mediaRefs) && mediaRefs.length ? mediaRefs : media).filter(Boolean).map((m) => ({ ...m })).slice(0, 12),
     model: String(model || ''),
@@ -375,20 +373,13 @@ export function getDraft(sessionId) {
   return d;
 }
 
-/** 她真正发出去的一条（工具发送成功后调用）。text 已经过 feel 剥离；feels 是剥离时截下来的。 */
-export function noteSpoken({ key = '', sessionId = '', tool = '', text = '', feels = [] } = {}) {
+/** 她真正发出去的一条（工具发送成功后调用）。text 已经过 feel 剥离。 */
+export function noteSpoken({ key = '', sessionId = '', tool = '', text = '' } = {}) {
   const d = getDraft(sessionId);
   if (!d) return false;
-  let added = false;
-  for (const f of Array.isArray(feels) ? feels : []) {
-    const t = String(f?.text ?? '').trim();
-    if (!t) continue;
-    if (!d.sendFeels.some((x) => x.text === t)) d.sendFeels.push({ text: t, src: 'send' });
-    added = true;
-  }
   const body = String(text ?? '').trim();
-  if (!body) return added;
-  if (d.spoken.some((s) => s.text === body && s.tool === String(tool || ''))) return added;
+  if (!body) return false;
+  if (d.spoken.some((s) => s.text === body && s.tool === String(tool || ''))) return false;
   d.spoken.push({ kind: 'tool', tool: String(tool || ''), text: body });
   if (!d.key && key) d.key = String(key);
   return true;
@@ -476,7 +467,6 @@ export function finishTurn({
       return {
         turn: Number(priorRow.turn) || 0,
         chars: Number(priorRow.window?.chars) || 0,
-        feels: Array.isArray(priorRow.feels) ? priorRow.feels.length : 0,
         blocks: Array.isArray(priorRow.window?.blocks) ? priorRow.window.blocks.length : 0,
         skipped: 'duplicate-turn'
       };
@@ -496,7 +486,7 @@ export function finishTurn({
     dropTurn(sessionId);
     return null;
   }
-  const { text: replyText, feels: replyFeels } = stripFeels(String(reply ?? '').slice(0, MAX_REPLY));
+  const replyText = stripFeelBlocks(String(reply ?? '').slice(0, MAX_REPLY));
   const windowBlock = writeBlock(dir, draft.windowText);
   const blocks = [];
   for (const b of draft.blocks) {
@@ -511,14 +501,7 @@ export function finishTurn({
     if (String(model || draft.model || '')) extra.model = String(model || draft.model);
     return extra;
   })());
-  const feels = [];
-  const seenFeel = new Set();
-  for (const f of [...(draft.sendFeels || []), ...replyFeels]) {
-    const t = String(f.text || '').trim();
-    if (!t || seenFeel.has(t)) continue;
-    seenFeel.add(t);
-    feels.push({ text: t, src: String(f.src || 'reply') });
-  }
+
   const row = {
     v: 1,
     turn,
@@ -533,7 +516,6 @@ export function finishTurn({
     ...(Array.isArray(draft.mediaRefs) && draft.mediaRefs.length ? { mediaRefs: draft.mediaRefs } : {}),
     spoken: draft.spoken.map((s) => ({ kind: s.kind, tool: s.tool, text: s.text })),
     reply: { text: replyText, chars: replyText.length },
-    feels,
     window: {
       textSha1: windowBlock?.sha1 || '',
       chars: draft.windowText.length,
@@ -549,18 +531,11 @@ export function finishTurn({
   const file = turnsFile(dir, sessionId);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.appendFileSync(file, `${JSON.stringify(row)}\n`, 'utf8');
-  try {
-    recordFeels({ dir, key: row.key, sessionId, turn, feels, reply: replyText });
-  } catch {
-    // 感受落盘失败不影响账本
-  }
+
   dropTurn(sessionId);
-  return { turn, chars: row.window.chars, feels: feels.length, blocks: blocks.length };
+  return { turn, chars: row.window.chars, blocks: blocks.length };
 }
 
-export function feelsFile(dir) {
-  return path.join(String(dir || ''), 'state', 'feels.jsonl');
-}
 
 /** 窗口文本切成已知的注入块（回填用）：只认顶层块头，卡内部的【主人的事】之类不切。 */
 export const BLOCK_HEADERS = [
@@ -632,7 +607,7 @@ export function appendImportedTurns({ dir = '', sessionId = '', key = '', mode =
       const w = writeBlock(dir, b?.text ?? '');
       if (w) blocks.push({ k: String(b?.k || 'window'), sha1: w.sha1, chars: w.chars });
     }
-    const { text: replyText, feels } = stripFeels(String(raw?.reply ?? ''));
+    const replyText = stripFeelBlocks(String(raw?.reply ?? ''));
     const turn = nextTurnNumber(dir, sessionId, { key, mode, model: raw?.model || model });
     const row = {
       v: 1,
@@ -651,7 +626,6 @@ export function appendImportedTurns({ dir = '', sessionId = '', key = '', mode =
       },
       spoken: (raw?.spoken || []).map((s) => ({ kind: String(s?.kind || 'send'), tool: String(s?.tool || ''), text: String(s?.text || '') })),
       reply: { text: replyText, chars: replyText.length },
-      feels,
       window: { textSha1: windowBlock?.sha1 || '', chars: windowText.length, blocks },
       pressureTokens: Number(raw?.pressureTokens) || 0,
       contextWindow: Number(raw?.contextWindow) || 0,
@@ -663,11 +637,7 @@ export function appendImportedTurns({ dir = '', sessionId = '', key = '', mode =
       savedAt: nowIso()
     };
     fs.appendFileSync(file, `${JSON.stringify(row)}\n`, 'utf8');
-    try {
-      recordFeels({ dir, key: row.key, sessionId, turn, feels, reply: replyText });
-    } catch {
-      // 感受落盘失败不影响账本
-    }
+
     seenHash.add(textSha1);
     if (srcTurn) seenSrc.add(srcTurn);
     added += 1;
@@ -683,48 +653,7 @@ export function appendImportedTurns({ dir = '', sessionId = '', key = '', mode =
   return { added, skipped, turns };
 }
 
-/** 感受逐字落盘：按 turn + sha1(text) 去重，append-only。 */
-export function recordFeels({ dir = '', key = '', sessionId = '', turn = 0, feels = [], reply = '', src = 'reply' } = {}) {
-  if (!dir || !Array.isArray(feels) || !feels.length) return 0;
-  const file = feelsFile(dir);
-  const seen = new Set();
-  try {
-    const old = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).slice(-500);
-    for (const line of old) {
-      try {
-        const r = JSON.parse(line);
-        seen.add(`${r.turn}|${r.sha1}`);
-      } catch {}
-    }
-  } catch {
-    // 没有旧文件就是第一次写
-  }
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  let added = 0;
-  for (const f of feels) {
-    const text = String(f?.text ?? '').trim();
-    if (!text) continue;
-    const h = sha1(text);
-    const id = `${turn}|${h}`;
-    if (seen.has(id)) continue;
-    seen.add(id);
-    const row = {
-      at: nowIso(),
-      key: String(key || ''),
-      sessionId: String(sessionId || ''),
-      turn: Number(turn) || 0,
-      text,
-      chars: text.length,
-      sha1: h,
-      src: String(f?.src || src),
-      replyChars: String(reply || '').length,
-      private: true
-    };
-    fs.appendFileSync(file, `${JSON.stringify(row)}\n`, 'utf8');
-    added += 1;
-  }
-  return added;
-}
+
 
 /** 一轮的逐字窗口（回放/展开用）：按块顺序拼回，拼不上就退回 blocks 原样。 */
 export function readWindowText(dir, row) {
@@ -865,7 +794,6 @@ export function reconcileSession({ dir = '', sessionId = '', sinceMs = 0, rawTex
     turns: rows.length,
     incomplete: rows.filter((r) => r.incomplete).length,
     spoken: rows.reduce((n, r) => n + (r.spoken?.length || 0), 0),
-    feels: rows.reduce((n, r) => n + (r.feels?.length || 0), 0),
     rawUsers: rawTexts.length,
     notInRaw: missing.slice(0, 20),
     notInRawCount: missing.length,

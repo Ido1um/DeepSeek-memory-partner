@@ -817,7 +817,6 @@ function windowView(query = {}) {
       user: String((r.userRaw && r.userRaw.text) || ''),
       spoken: Array.isArray(r.spoken) ? r.spoken.map((s) => String((s && s.text) || '')).filter(Boolean) : [],
       reply: String((r.reply && r.reply.text) || ''),
-      feels: Array.isArray(r.feels) ? r.feels.map((f) => String((f && f.text) || '')) : [],
       chars: Number(r.window && r.window.chars) || 0,
       blocks: Array.isArray(r.window && r.window.blocks) ? r.window.blocks.map((b) => ({ k: b.k, chars: b.chars })) : [],
       media: Array.isArray(r.mediaRefs) ? r.mediaRefs.map((m) => ({ sha1: m.sha1, kind: m.kind || 'image', mime: m.mime || '', bytes: Number(m.bytes) || 0 })) : [],
@@ -975,7 +974,7 @@ function episodesView(query = {}) {
     .map((ep) => ({
       id: ep.id, day: ep.day, title: ep.title || '', scene: ep.scene || '',
       topics: ep.topics || [], thoughts: (ep.thoughts || []).length,
-      feelings: (ep.feelings || []).length, turnFrom: ep.turnFrom, turnTo: ep.turnTo,
+      turnFrom: ep.turnFrom, turnTo: ep.turnTo,
       atFrom: ep.atFrom, atTo: ep.atTo, fidelity: ep.fidelity || '',
       summarized: !!ep.summarized, sessionId: ep.sessionId || '',
     }));

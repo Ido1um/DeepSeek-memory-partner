@@ -1,8 +1,8 @@
 # Lumielle (星语)
 
-> **Formerly DeepSeek-memory-partner (DSMP)** · Memory Kernel: **Rune 3.1.3** · Product Version: **2.3.8**
+> **Formerly DeepSeek-memory-partner (DSMP)** · Memory Kernel: **Rune 3.1.3** · Product Version: **2.3.10**
 
-[中文说明](README.md) · [Install Guide](INSTALL.md) · [2.3.8 Release Notes](docs/Lumielle-2.3.8.md) · [2.3.7 Panel UX Overhaul](docs/DSMP-2.3.7.md) · [Benchmark Report](docs/benchmarks/DSMP-2.3.6-report.md) · [DSMP-Benchmark](https://github.com/Ido1um/DSMP-Benchmark) · [Changelog](CHANGELOG.md) · [MIT License](LICENSE)
+[中文说明](README.md) · [Install Guide](INSTALL.md) · [2.3.10 Release Notes](docs/Lumielle-2.3.10.md) · [2.3.8 Release Notes](docs/Lumielle-2.3.8.md) · [2.3.7 Panel UX Overhaul](docs/DSMP-2.3.7.md) · [Benchmark Report](docs/benchmarks/DSMP-2.3.6-report.md) · [Rune-Benchmark](https://github.com/Asterelys-Labs/Rune-Benchmark) · [Changelog](CHANGELOG.md) · [MIT License](LICENSE)
 
 **Lumielle (星语)** is a **local-first** long-term memory companion and desktop chat plugin for [DeepSeek Harness (DSH)](https://github.com/deepseek-ai). In one zero-runtime-dependency package, it brings together the **Rune long-term memory kernel**, a **desktop chat panel**, a **visual memory workspace (with a 3D StarMap)**, and an **optional QQ bridge**—so your AI companion remembers what matters, stays inspectable and editable, and keeps all data strictly on your local disk.
 
@@ -16,7 +16,7 @@ Starting in **2.3.8**, the product is named **Lumielle (星语)** while maintain
 
 | Layer | Name | Path / Technical Package | Version | Responsibility |
 | --- | --- | --- | --- | --- |
-| **Product Layer** | **Lumielle (星语)** | `lib/` (`@local/dsmp`) | **2.3.8** | DSH host plugin, desktop chat panel, 3D StarMap & memory workspace, global command palette, backup/import/migration, and optional QQ controls |
+| **Product Layer** | **Lumielle (星语)** | `lib/` (`@local/dsmp`) | **2.3.10** | DSH host plugin, desktop chat panel, 3D StarMap & memory workspace, global command palette, backup/import/migration, and optional QQ controls |
 | **Memory Kernel** | **Rune** (Rune Memory Kernel) | `vendor/memory/` (`@local/deepseek-memory`) | **3.1.3** | Append-only fact event log, live profile card projection, 7-day rolling window & archive, structured recall, importance scoring, nightly review, and rotation handovers |
 | **Optional Bridge** | **DSH-QQ-bridge** | `components/DSH-QQ-bridge/` | Optional | OneBot v11 messaging bridge, three-state memory policies, three-tier send quotas, strict allowlists, and local ops console |
 
@@ -59,9 +59,11 @@ Starting in **2.3.8**, the product is named **Lumielle (星语)** while maintain
 
 ---
 
-## Recent Highlights (2.3.3 – 2.3.8)
+## Recent Highlights (2.3.3 – 2.3.10)
 
-- **2.3.8 (Current)**: Product renamed to **Lumielle (星语)** while keeping **Rune 3.1.3** as the memory kernel; added `product` identity metadata to `GET /api/dsmp/status`; replaced hardcoded `2.3.7` / `DSMP` strings in Settings About & sanitized diagnostics with dynamic product/version rendering; forwarded `now` from `search()` to `routeQuery()` for deterministic task-window recall; preserved all historical technical identifiers for zero-breaking compatibility. See [docs/Lumielle-2.3.8.md](docs/Lumielle-2.3.8.md).
+- **2.3.10 (Current)** improves QQ turn closure and wake-up handling. The administrator chat preset hides context-folding tools, and proactive checks use unread messages and still-pending items. [2.3.10 release notes](docs/Lumielle-2.3.10.md)
+
+- **2.3.8**: Product renamed to **Lumielle (星语)** while keeping **Rune 3.1.3** as the memory kernel; added `product` identity metadata to `GET /api/dsmp/status`; replaced hardcoded `2.3.7` / `DSMP` strings in Settings About & sanitized diagnostics with dynamic product/version rendering; forwarded `now` from `search()` to `routeQuery()` for deterministic task-window recall; preserved all historical technical identifiers for zero-breaking compatibility. See [docs/Lumielle-2.3.8.md](docs/Lumielle-2.3.8.md).
 - **2.3.7**: Formally named the memory kernel **Rune 3.1.3** and overhauled the desktop panel IA & UX (`Ctrl/Cmd+K` command palette, 3D spatial-hash StarMap, Chat & History drawer, Fact drawer, batch claims, split-diff disputes, daily cost chart, 6-group searchable Settings). See [docs/DSMP-2.3.7.md](docs/DSMP-2.3.7.md).
 - **2.3.6**: Added opt-in, privacy-preserving `DSMP_EVAL_TRACE` tracing across all three runtime entry points (`lib/eval-trace.js`).
 - **2.3.5**: Fixed five memory consistency issues (content-based projection refresh, idempotent `itemId` replay, idempotent `turnId` completion, caller-timestamp handling).
@@ -74,7 +76,7 @@ See [CHANGELOG.md](CHANGELOG.md) for the complete release history.
 
 ## Benchmarks & Visual Report
 
-Lumielle / Rune is verified by the standalone, offline-reproducible four-layer benchmark suite **[DSMP-Benchmark](https://github.com/Ido1um/DSMP-Benchmark)** (L0 deterministic regression, L1 isolated sandbox & 3-entry trace, L2 paired semantic eval, and L3 30-day cross-month rotation compare):
+Lumielle / Rune is verified by the standalone, offline-reproducible four-layer benchmark suite **[Rune-Benchmark](https://github.com/Asterelys-Labs/Rune-Benchmark)** (L0 deterministic regression, L1 isolated sandbox & 3-entry trace, L2 paired semantic eval, and L3 30-day cross-month rotation compare):
 
 ![Rune Memory Kernel Four-Layer Benchmark Overview](docs/benchmarks/charts/overview-2.3.6.svg)
 
@@ -83,7 +85,7 @@ Lumielle / Rune is verified by the standalone, offline-reproducible four-layer b
 - **L2 Paired Semantic Eval**: `full` arm scored **24 / 24** vs `none` **8 / 24** (`+16 Memory Lift`, 0 hallucinations on 8 absent cases).
 - **L3 30-Day Rotation Compare**: **4 / 4** scheduled rotations and one-shot handovers verified with 0 duplicate handovers and **−17.8%** lower steady-state per-turn prompt size.
 
-Read the full report & reproduction steps: **[Benchmark Visual Report](docs/benchmarks/DSMP-2.3.6-report.md)** · **[DSMP-Benchmark Repository](https://github.com/Ido1um/DSMP-Benchmark)**
+Read the full report & reproduction steps: **[Benchmark Visual Report](docs/benchmarks/DSMP-2.3.6-report.md)** · **[DSMP-Benchmark Repository](https://github.com/Asterelys-Labs/Rune-Benchmark)**
 
 ---
 
@@ -101,7 +103,7 @@ Follow [INSTALL.md](INSTALL.md) for full instructions:
 dsh plugin --profile desktop add "<DSMP_PLUGIN_ROOT>"
 ```
 
-Restart DeepSeek Harness, open **Memory Panel → Settings**, and choose a writable local memory directory. `GET /api/dsmp/status` should report `name: "Lumielle"`, `version: "2.3.8"`, and `kernel.name: "Rune"` (`3.1.3`).
+Restart DeepSeek Harness, open **Memory Panel → Settings**, and choose a writable local memory directory. `GET /api/dsmp/status` should report `name: "Lumielle"`, `version: "2.3.10"`, and `kernel.name: "Rune"` (`3.1.3`).
 
 ### Test & Package
 
@@ -119,7 +121,7 @@ node scripts/pack.mjs
 
 | Path | Description |
 | --- | --- |
-| `lib/` | Lumielle 2.3.8 host plugin, HTTP routes, desktop web panel (`client.js`), lease, injection, tools, backup, and importer |
+| `lib/` | Lumielle 2.3.10 host plugin, HTTP routes, desktop web panel (`client.js`), lease, injection, tools, backup, and importer |
 | `vendor/memory/` | **Rune 3.1.3** memory kernel source (package `@local/deepseek-memory`, zero runtime npm dependencies) |
 | `workbench/` | Standalone local memory workbench (`127.0.0.1` only) |
 | `components/DSH-QQ-bridge/` | Optional QQ bridge source, DSH presets, and example configuration |

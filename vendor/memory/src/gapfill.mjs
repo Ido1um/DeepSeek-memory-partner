@@ -9,7 +9,7 @@
 // 读取：raw/hot/<YYYY-MM-DD>/<safeKey>.jsonl（当天）与 raw/archive/<YYYY-MM>/<safeKey>-<day>.jsonl。
 import fs from 'node:fs';
 import path from 'node:path';
-import { readTurns, nextTurnNumber, sha1, nowIso, stripFeels } from './window.mjs';
+import { readTurns, nextTurnNumber, sha1, nowIso, stripFeelBlocks } from './window.mjs';
 
 function pad(n) {
   return String(n).padStart(2, '0');
@@ -128,7 +128,7 @@ export function buildGapTurns(rawRows = [], { existingRows = [] } = {}) {
       cur.users.push(r.text);
       if (r.msgId) cur.msgIds.push(r.msgId);
     } else if (r.role === 'assistant' && cur) {
-      const text = stripFeels(r.text).text.trim();
+      const text = stripFeelBlocks(r.text).trim();
       if (text) cur.spoken.push(text);
     }
   }
@@ -175,7 +175,6 @@ export function appendReconciledTurns({ dir = '', key = '', sessionId = '', turn
       userRaw: { text: userText, msgIds: (t.msgIds || []).map(String), chars: userText.length, synthetic: false },
       spoken: (t.spoken || []).map((text) => ({ kind: 'send', tool: '', text })),
       reply: { text: '', chars: 0 },
-      feels: [],
       window: { textSha1: '', chars: 0, blocks: [] },
       pressureTokens: 0,
       contextWindow: 0,

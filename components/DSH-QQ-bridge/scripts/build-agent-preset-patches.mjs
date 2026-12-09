@@ -45,10 +45,14 @@ export const GUARD_SPECIFIER = 'qq-agent-presets/qq-tool-restrict.mjs';
 /** 折叠类工具守卫（qq-chat-agent 专用）。与 GUARD_SPECIFIER 同包，按裸说明符引用。 */
 export const NO_FOLD_SPECIFIER = 'qq-agent-presets/qq-no-fold.mjs';
 
+/** 隐藏折叠类工具（compress/decompress/acp_*）的插件（qq-chat-agent 专用）。与上面同包，按裸说明符引用。 */
+export const FOLD_RESTRICT_SPECIFIER = 'qq-agent-presets/qq-fold-restrict.mjs';
+
 /** 源里允许出现的相对行名 → 新机制下的等价引用。其它相对名一律报错（避免静默装不上）。 */
 const RELATIVE_ROW_REWRITES = new Map([
   ['./qq-tool-restrict.mjs', GUARD_SPECIFIER],
   ['./qq-no-fold.mjs', NO_FOLD_SPECIFIER],
+  ['./qq-fold-restrict.mjs', FOLD_RESTRICT_SPECIFIER],
 ]);
 
 export const BUNDLE_DIR = path.join(REPO_ROOT, 'plugins', 'qq-agent-presets');

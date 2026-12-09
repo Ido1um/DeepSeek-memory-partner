@@ -1,8 +1,8 @@
 # Lumielle（星语）
 
-> **原名 DeepSeek-memory-partner（DSMP）** · 记忆内核：**Rune 3.1.3** · 当前产品版本：**2.3.8**
+> **原名 DeepSeek-memory-partner（DSMP）** · 记忆内核：**Rune 3.1.3** · 当前产品版本：**2.3.10**
 
-[English](README.en.md) · [安装指南](INSTALL.md) · [2.3.8 更名与发布说明](docs/Lumielle-2.3.8.md) · [2.3.7 交互重构说明](docs/DSMP-2.3.7.md) · [基准测试报告](docs/benchmarks/DSMP-2.3.6-report.md) · [DSMP-Benchmark](https://github.com/Ido1um/DSMP-Benchmark) · [变更记录](CHANGELOG.md) · [MIT License](LICENSE)
+[English](README.en.md) · [安装指南](INSTALL.md) · [2.3.10 发布说明](docs/Lumielle-2.3.10.md) · [2.3.8 更名与发布说明](docs/Lumielle-2.3.8.md) · [2.3.7 交互重构说明](docs/DSMP-2.3.7.md) · [基准测试报告](docs/benchmarks/DSMP-2.3.6-report.md) · [Rune-Benchmark](https://github.com/Asterelys-Labs/Rune-Benchmark) · [变更记录](CHANGELOG.md) · [MIT License](LICENSE)
 
 **Lumielle（星语）** 是面向 [DeepSeek Harness（DSH）](https://github.com/deepseek-ai) 的**本地优先（Local-first）**长期记忆伙伴与桌面对话插件。它在零外部运行依赖的单包内，将 **Rune 长期记忆内核**、**桌面聊天面板**、**可视化记忆工作区（含 3D 记忆星图）**与**可选 QQ 桥接**融为一体——让你的 AI 伙伴真正记住你说过的事、支持随时追溯与更正，同时把全部数据牢牢留在你的本地硬盘里。
 
@@ -16,7 +16,7 @@
 
 | 层级 | 名称 | 位置 / 技术包名 | 当前版本 | 职责边界 |
 | --- | --- | --- | --- | --- |
-| **产品层** | **Lumielle（星语）** | `lib/`（`@local/dsmp`） | **2.3.8** | DSH 宿主插件、桌面聊天面板、记忆可视化与 3D 星图、全局命令面板、备份/换机/导入与可选 QQ 通道控制 |
+| **产品层** | **Lumielle（星语）** | `lib/`（`@local/dsmp`） | **2.3.10** | DSH 宿主插件、桌面聊天面板、记忆可视化与 3D 星图、全局命令面板、备份/换机/导入与可选 QQ 通道控制 |
 | **记忆内核层** | **Rune**（Rune Memory Kernel） | `vendor/memory/`（`@local/deepseek-memory`） | **3.1.3** | 追加式长期事件流、事实卡实时投影、7 天滚动窗口与归档、语义/结构召回、综合重要度评分、日终复习与轮转交接 |
 | **可选桥接层** | **DSH-QQ-bridge** | `components/DSH-QQ-bridge/` | 可选组件 | OneBot v11 消息接入、记忆三态策略、三档发送限额、白名单校验与本地运维控制台 |
 
@@ -61,9 +61,11 @@
 
 ---
 
-## 近期演进摘要（2.3.3 – 2.3.8）
+## 近期演进摘要（2.3.3 – 2.3.10）
 
-- **2.3.8（当前）**：产品正式更名 **Lumielle（星语）**，底层记忆内核保持 **Rune 3.1.3**；`GET /api/dsmp/status` 暴露 `product` 品牌结构；修复设置页「关于」与脱敏诊断摘要中的版本硬编码，改用动态渲染；修复内核 `search()` 未向 `routeQuery()` 透传 `now` 的时间依赖；全部历史技术标识保持 100% 向后兼容。详见 [docs/Lumielle-2.3.8.md](docs/Lumielle-2.3.8.md)。
+- **2.3.10（当前）**：窗口记录统一展示收尾复盘，缺省唤醒条件在 QQ 回合收尾应用。管理员 QQ 会话预设隐藏折叠工具，主动检查按未读和未到期事项判定。 [2.3.10 发布说明](docs/Lumielle-2.3.10.md)
+
+- **2.3.8**：产品正式更名 **Lumielle（星语）**，底层记忆内核保持 **Rune 3.1.3**；`GET /api/dsmp/status` 暴露 `product` 品牌结构；修复设置页「关于」与脱敏诊断摘要中的版本硬编码，改用动态渲染；修复内核 `search()` 未向 `routeQuery()` 透传 `now` 的时间依赖；全部历史技术标识保持 100% 向后兼容。详见 [docs/Lumielle-2.3.8.md](docs/Lumielle-2.3.8.md)。
 - **2.3.7**：记忆内核正式定名 **Rune 3.1.3**；桌面面板前端交互体验与信息架构全面重构（4 入口导航、`Ctrl/Cmd+K` 命令面板、3D 空间哈希星图、聊天与右侧历史抽屉、长期事实抽屉/批量待确认/双栏待裁决/每日成本柱图、6 组可搜设置页与统一反馈体系）。详见 [docs/DSMP-2.3.7.md](docs/DSMP-2.3.7.md)。
 - **2.3.6**：新增默认关闭的 `DSMP_EVAL_TRACE` 三入口脱敏评测追踪模块（`lib/eval-trace.js`）。
 - **2.3.5**：修复 5 项记忆一致性缺陷（投影卡内容判据刷新、`itemId` 入站重放幂等、`turnId` 窗口收尾幂等、调用方时间戳传递）。
@@ -74,9 +76,9 @@
 
 ---
 
-## 四层基准测试（DSMP-Benchmark）
+## 四层基准测试（现 Rune-Benchmark）
 
-Lumielle / Rune 配套独立、离线可复现的四层记忆评测框架 **[DSMP-Benchmark](https://github.com/Ido1um/DSMP-Benchmark)**，覆盖确定性引擎回归（L0）、断网沙箱与三入口脱敏追踪（L1）、双臂语义对照（L2）及 30 天跨月轮转对照（L3）：
+Lumielle / Rune 配套独立、离线可复现的四层记忆评测框架 **[Rune-Benchmark](https://github.com/Asterelys-Labs/Rune-Benchmark)**，覆盖确定性引擎回归（L0）、断网沙箱与三入口脱敏追踪（L1）、双臂语义对照（L2）及 30 天跨月轮转对照（L3）：
 
 ![Rune 记忆内核四层基准测试总览](docs/benchmarks/charts/overview-2.3.6.svg)
 
@@ -85,7 +87,7 @@ Lumielle / Rune 配套独立、离线可复现的四层记忆评测框架 **[DSM
 - **L2 语义评测**：24 道合成用例中 `full` 臂 **24/24**（`none` 臂 8/24，`Memory Lift = +16`，8 道无依据题零编造）。
 - **L3 长期轮转**：30 天跨月同条件对照 **4/4 次轮转与一次性交接零重复**，稳态每轮提示词降低 **17.8%**。
 
-👉 查看完整图表与复现命令：**[基准测试可视化报告](docs/benchmarks/DSMP-2.3.6-report.md)** · **[DSMP-Benchmark 仓库](https://github.com/Ido1um/DSMP-Benchmark)**
+👉 查看完整图表与复现命令：**[基准测试可视化报告](docs/benchmarks/DSMP-2.3.6-report.md)** · **[DSMP-Benchmark 仓库](https://github.com/Asterelys-Labs/Rune-Benchmark)**
 
 ---
 
@@ -106,7 +108,7 @@ dsh plugin --profile desktop add "<DSMP_PLUGIN_ROOT>"
 # 2. 重启 DSH，在侧边栏打开「记忆面板 → 设置」选择本地记忆目录
 ```
 
-安装完成后访问本机 `GET /api/dsmp/status`，应看到 `name: "Lumielle"`、`version: "2.3.8"` 与 `kernel: { name: "Rune", version: "3.1.3", ... }`。
+安装完成后访问本机 `GET /api/dsmp/status`，应看到 `name: "Lumielle"`、`version: "2.3.10"` 与 `kernel: { name: "Rune", version: "3.1.3", ... }`。
 
 ### 运行测试与打包
 
@@ -124,7 +126,7 @@ node scripts/pack.mjs
 
 | 路径 | 说明 |
 | --- | --- |
-| `lib/` | Lumielle 2.3.8 宿主插件入口、HTTP API、桌面面板客户端（`client.js`）、租约、注入、原生工具、备份与导入 |
+| `lib/` | Lumielle 2.3.10 宿主插件入口、HTTP API、桌面面板客户端（`client.js`）、租约、注入、原生工具、备份与导入 |
 | `vendor/memory/` | **Rune 3.1.3** 记忆内核源码（技术包名 `@local/deepseek-memory`，零运行期第三方依赖） |
 | `workbench/` | 独立本地记忆工作台（仅监听 `127.0.0.1`，可在面板中一键启停） |
 | `components/DSH-QQ-bridge/` | 可选 QQ 桥接源码、DSH 预设与配置示例（不含网关二进制与个人账号数据） |
